@@ -22,6 +22,8 @@ members = [
   "templates/timelock-vault",
   "templates/vesting-schedule",
 ]
+# Standalone workspace on soroban-sdk 30 (ML-DSA host functions); see its Cargo.toml.
+exclude = ["demo/mldsa-verifier"]
 
 [workspace.dependencies]
 soroban-sdk = "26.1.0"

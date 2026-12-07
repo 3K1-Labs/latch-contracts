@@ -2,9 +2,9 @@ name: Rust
 
 on:
   push:
-    branches: [ "main", "experimental" ]
+    branches: [ "main", "dev", "experimental" ]
   pull_request:
-    branches: [ "main", "experimental" ]
+    branches: [ "main", "dev", "experimental" ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -175,3 +175,59 @@ jobs:
       - name: Build every contract to WASM (whole workspace)
         if: needs.changes.outputs.code == 'true'
         run: stellar contract build
+
+  # Crates outside the root workspace (listed in its `exclude`), each its own
+  # workspace with its own lockfile. demo/mldsa-verifier needs soroban-sdk 30
+  # for the Protocol 30 ML-DSA host functions (CAP-0087), while the root
+  # workspace stays on 26.1, so `discover-workspace`, `fmt --all` and
+  # `wasm-build` above never see it. soroban-sdk 30 also refuses to build
+  # WASM unless stellar-cli 30+ drives the build, hence its own CLI here.
+  standalone-crates:
+    needs: changes
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [demo/mldsa-verifier]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust toolchain
+        if: needs.changes.outputs.code == 'true'
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          toolchain: stable
+          target: wasm32v1-none
+          components: clippy
+
+      - name: Install nightly rustfmt
+        if: needs.changes.outputs.code == 'true'
+        run: rustup toolchain install nightly --profile minimal --component rustfmt
+
+      - name: Check format (${{ matrix.crate }})
+        if: needs.changes.outputs.code == 'true'
+        run: cargo +nightly fmt -- --check
+        working-directory: ${{ matrix.crate }}
+
+      - name: Check clippy (${{ matrix.crate }})
+        if: needs.changes.outputs.code == 'true'
+        run: cargo clippy --all-targets --all-features -- -D warnings
+        working-directory: ${{ matrix.crate }}
+
+      - name: Test (${{ matrix.crate }})
+        if: needs.changes.outputs.code == 'true'
+        run: cargo test --verbose
+        working-directory: ${{ matrix.crate }}
+
+      # Same pinning rule as wasm-build: keep the SHA, the `# vX` comment,
+      # and `version:` in lockstep.
+      - name: Install stellar-cli
+        if: needs.changes.outputs.code == 'true'
+        uses: stellar/stellar-cli@f2a7b74175c34585f3b30a1abf42a2d41cbcc390 # v30.0.1
+        with:
+          version: "30.0.1"
+
+      - name: Build WASM (${{ matrix.crate }})
+        if: needs.changes.outputs.code == 'true'
+        run: stellar contract build
+        working-directory: ${{ matrix.crate }}
