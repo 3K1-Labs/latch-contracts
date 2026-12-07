@@ -73,8 +73,7 @@ fn verifies_valid_signature() {
 #[test]
 fn verifies_browser_library_vector() {
     let (e, client) = setup();
-    // Keygen agrees across implementations: the browser derives the same key from
-    // the same seed.
+    // Same seed, same key in the browser library and in Rust.
     assert_eq!(Signer::from_seed([1; 32]).public_key.as_slice(), NOBLE_PK.as_slice());
     let key_data = Bytes::from_slice(&e, &Sha256::digest(NOBLE_PK));
     assert!(client.verify(
@@ -103,7 +102,7 @@ fn rejects_signature_from_other_key() {
     let signer = Signer::from_seed([7; 32]);
     let other = Signer::from_seed([8; 32]);
     let digest = [9u8; 32];
-    // The other key's signature, presented with the account signer's public key.
+    // Another key's signature, sent with the signer's public key.
     let sig = other.sign(&digest, CONTEXT);
     let res = client.try_verify(
         &Bytes::from_array(&e, &digest),
@@ -167,8 +166,7 @@ fn rejects_malformed_sig_data() {
     assert!(client
         .try_verify(&hash, &signer.key_data(&e), &Bytes::from_array(&e, &[0; 64]))
         .is_err());
-    // Well-formed XDR of the wrong shape (a u32, or the struct with a short key):
-    // the contract's error.
+    // Valid XDR of the wrong shape (a u32, a short-key struct): 3101.
     for wrong in [
         7u32.to_xdr(&e),
         (Bytes::from_array(&e, &[1; 32]), Bytes::from_array(&e, &[2; 32])).to_xdr(&e),
