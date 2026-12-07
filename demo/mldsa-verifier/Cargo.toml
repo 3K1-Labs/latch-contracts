@@ -1,0 +1,33 @@
+[package]
+name = "mldsa-verifier"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+# Standalone workspace: this crate needs soroban-sdk 30 (CAP-0087 ML-DSA host
+# functions, Protocol 30), while the root workspace is pinned to 26.1 with
+# stellar-accounts 0.7.2. The root Cargo.toml excludes this directory.
+[workspace]
+
+[dependencies]
+soroban-sdk = "30.0.0"
+
+[dev-dependencies]
+soroban-sdk = { version = "30.0.0", features = ["testutils"] }
+# Same ML-DSA implementation soroban-env-host 30 verifies with.
+ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc"] }
+sha2 = { version = "0.10", default-features = false }
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true
