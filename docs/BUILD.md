@@ -23,8 +23,8 @@ The `audit-v1` tag moves to the `main` commit that merges this PR. Relative to t
 3. **Toolchain:** built with stellar-cli **30.0.1** and rustc 1.94.1. The earlier records were
    built with stellar-cli 27.1.0, which produces different bytes from the same source, so
    every hash below differs from the 2026-09-03 deployment record and **all 16 contracts are
-   redeployed** from the tagged commit before submission. CI still pins 27.1.0
-   (`.github/workflows/rust.yml`); reproduce these hashes with 30.0.1.
+   redeployed** from the tagged commit before submission. CI builds with the same 30.0.1
+   (`.github/workflows/rust.yml`).
 
 Reproduce with `stellar contract build` at the tag and `shasum -a 256
 target/wasm32v1-none/release/<crate>.wasm`:
