@@ -733,3 +733,138 @@ fn create_contract_rule_rejects_non_matching_signer() {
         let _ = smart_account::do_check_auth(&env, &payload_hash, &signatures, &auth_contexts);
     });
 }
+
+// ---------------------------------------------------------------------------
+// Admin-rule guard (#94): rule 0 can never be removed or given an expiry.
+// ---------------------------------------------------------------------------
+
+fn register_account_with_secondary_rule<'a>(env: &'a Env) -> (LatchSmartAccountClient<'a>, u32) {
+    env.mock_all_auths();
+    let signers = default_signers(env);
+    let policies = Map::new(env);
+    let (_account_id, client) = register_account(env, &signers, &policies);
+    let secondary = client.add_context_rule(
+        &ContextRuleType::CallContract(Address::generate(env)),
+        &String::from_str(env, "secondary"),
+        &None,
+        &signers,
+        &policies,
+    );
+    (client, secondary.id)
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4002)")] // AdminRuleNotRemovable
+fn remove_context_rule_rejects_admin_rule() {
+    let env = Env::default();
+    let (client, _secondary_id) = register_account_with_secondary_rule(&env);
+
+    client.remove_context_rule(&super::ADMIN_CONTEXT_RULE_ID);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4003)")] // AdminRuleNotExpirable
+fn update_context_rule_valid_until_rejects_expiry_on_admin_rule() {
+    let env = Env::default();
+    let (client, _secondary_id) = register_account_with_secondary_rule(&env);
+    let future = env.ledger().sequence() + 17_280;
+
+    client.update_context_rule_valid_until(&super::ADMIN_CONTEXT_RULE_ID, &Some(future));
+}
+
+#[test]
+fn update_context_rule_valid_until_clears_existing_admin_rule_expiry() {
+    // An account deployed from an earlier wasm may already carry an expiry on
+    // rule 0 when it upgrades. Clearing it must stay possible.
+    let env = Env::default();
+    env.mock_all_auths();
+    let signers = default_signers(&env);
+    let policies = Map::new(&env);
+    let (account_id, client) = register_account(&env, &signers, &policies);
+    let future = env.ledger().sequence() + 17_280;
+    env.as_contract(&account_id, || {
+        smart_account::update_context_rule_valid_until(
+            &env,
+            super::ADMIN_CONTEXT_RULE_ID,
+            Some(future),
+        );
+    });
+    assert_eq!(client.get_context_rule(&super::ADMIN_CONTEXT_RULE_ID).valid_until, Some(future));
+
+    let rule = client.update_context_rule_valid_until(&super::ADMIN_CONTEXT_RULE_ID, &None);
+
+    assert_eq!(rule.valid_until, None);
+    assert_eq!(client.get_context_rule(&super::ADMIN_CONTEXT_RULE_ID).valid_until, None);
+}
+
+#[test]
+fn remove_context_rule_still_removes_non_admin_rule() {
+    let env = Env::default();
+    let (client, secondary_id) = register_account_with_secondary_rule(&env);
+    assert_eq!(client.get_context_rules_count(), 2);
+
+    client.remove_context_rule(&secondary_id);
+
+    assert_eq!(client.get_context_rules_count(), 1);
+    assert_eq!(
+        client.get_context_rule(&super::ADMIN_CONTEXT_RULE_ID).context_type,
+        ContextRuleType::Default
+    );
+}
+
+#[test]
+fn update_context_rule_valid_until_still_sets_expiry_on_non_admin_rule() {
+    let env = Env::default();
+    let (client, secondary_id) = register_account_with_secondary_rule(&env);
+    let future = env.ledger().sequence() + 17_280;
+
+    let rule = client.update_context_rule_valid_until(&secondary_id, &Some(future));
+
+    assert_eq!(rule.valid_until, Some(future));
+}
+
+#[test]
+fn admin_rule_signers_remain_changeable() {
+    let env = Env::default();
+    let (client, _secondary_id) = register_account_with_secondary_rule(&env);
+    let new_signer = Signer::Delegated(Address::generate(&env));
+
+    client.add_signer(&super::ADMIN_CONTEXT_RULE_ID, &new_signer);
+
+    let rule = client.get_context_rule(&super::ADMIN_CONTEXT_RULE_ID);
+    assert!(rule.signers.contains(&new_signer));
+    assert_eq!(rule.signers.len(), 2);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn remove_context_rule_still_requires_self_auth() {
+    let env = Env::default();
+    let signers = default_signers(&env);
+    let policies = Map::new(&env);
+    let (account_id, client) = register_account(&env, &signers, &policies);
+    let secondary_id = env.as_contract(&account_id, || {
+        smart_account::add_context_rule(
+            &env,
+            &ContextRuleType::CallContract(Address::generate(&env)),
+            &String::from_str(&env, "secondary"),
+            None,
+            &signers,
+            &policies,
+        )
+        .id
+    });
+
+    client.remove_context_rule(&secondary_id);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn update_context_rule_valid_until_still_requires_self_auth() {
+    let env = Env::default();
+    let signers = default_signers(&env);
+    let policies = Map::new(&env);
+    let (_account_id, client) = register_account(&env, &signers, &policies);
+
+    client.update_context_rule_valid_until(&super::ADMIN_CONTEXT_RULE_ID, &None);
+}

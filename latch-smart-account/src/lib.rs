@@ -40,7 +40,25 @@ pub enum LatchSmartAccountError {
     DeployedContractNotFound = 4000,
     /// The deployed-contract counter has reached `u32::MAX`.
     MathOverflow = 4001,
+    /// `remove_context_rule` targeted the admin rule (id
+    /// [`ADMIN_CONTEXT_RULE_ID`]), which can never be removed.
+    AdminRuleNotRemovable = 4002,
+    /// `update_context_rule_valid_until` tried to set an expiry on the admin
+    /// rule (id [`ADMIN_CONTEXT_RULE_ID`]), which must never expire.
+    AdminRuleNotExpirable = 4003,
 }
+
+/// Id of the account's admin rule: the `Default` rule the constructor
+/// installs. It is always the first rule an account creates, so it always gets
+/// id `0`, and a rule's type can never change after creation.
+///
+/// Every self-management method (`add_signer`, `add_context_rule`, `upgrade`,
+/// …) needs the account's own authorization, and only a `Default` or
+/// `CallContract(self)` rule can grant that. Losing this rule, by removing it
+/// or letting it expire, would leave the account permanently unmanageable:
+/// even `upgrade` could no longer be authorized. Its signers and policies can
+/// still be changed; only its removal and expiry are refused.
+pub const ADMIN_CONTEXT_RULE_ID: u32 = 0;
 
 /// Event emitted when this account deploys a satellite contract via
 /// `deploy_contract`.
@@ -193,7 +211,44 @@ impl CustomAccountInterface for LatchSmartAccount {
 }
 
 #[contractimpl(contracttrait)]
-impl SmartAccount for LatchSmartAccount {}
+impl SmartAccount for LatchSmartAccount {
+    /// Same as the upstream default, except that it refuses an expiry on the
+    /// admin rule (see [`ADMIN_CONTEXT_RULE_ID`]). Clearing an expiry
+    /// (`None`) is always allowed.
+    ///
+    /// # Errors
+    ///
+    /// * [`LatchSmartAccountError::AdminRuleNotExpirable`] - If
+    ///   `context_rule_id` is the admin rule and `valid_until` is `Some`.
+    /// * refer to [`smart_account::update_context_rule_valid_until`] errors.
+    fn update_context_rule_valid_until(
+        e: &Env,
+        context_rule_id: u32,
+        valid_until: Option<u32>,
+    ) -> ContextRule {
+        e.current_contract_address().require_auth();
+        if context_rule_id == ADMIN_CONTEXT_RULE_ID && valid_until.is_some() {
+            panic_with_error!(e, LatchSmartAccountError::AdminRuleNotExpirable);
+        }
+        smart_account::update_context_rule_valid_until(e, context_rule_id, valid_until)
+    }
+
+    /// Same as the upstream default, except that it refuses to remove the
+    /// admin rule (see [`ADMIN_CONTEXT_RULE_ID`]).
+    ///
+    /// # Errors
+    ///
+    /// * [`LatchSmartAccountError::AdminRuleNotRemovable`] - If
+    ///   `context_rule_id` is the admin rule.
+    /// * refer to [`smart_account::remove_context_rule`] errors.
+    fn remove_context_rule(e: &Env, context_rule_id: u32) {
+        e.current_contract_address().require_auth();
+        if context_rule_id == ADMIN_CONTEXT_RULE_ID {
+            panic_with_error!(e, LatchSmartAccountError::AdminRuleNotRemovable);
+        }
+        smart_account::remove_context_rule(e, context_rule_id);
+    }
+}
 
 #[contractimpl(contracttrait)]
 impl ExecutionEntryPoint for LatchSmartAccount {}
