@@ -181,6 +181,31 @@ planned as separate work; see Known risk 5.
    `add_signer` / `remove_signer`, which is the migration path to a post-quantum verifier. The
    migration must happen before a break, since a forged signature controls rule 0. The ML-DSA
    verifier on `feat/demo-account-factory` is a demo and outside this scope.
+8. **One signature can approve a dApp call and an admin change together
+   ([#99](https://github.com/3K1-Labs/latch-contracts/issues/99), defense in depth for
+   GHSA-8hrp-6gcr-xm48).** Accounts have one `Default` rule, and `Default` matches every
+   context, including `Contract(self, …)`. A dApp-built invocation tree such as
+   `dapp::swap` → `<account>::add_signer` produces both contexts under one signature, so the
+   user's approval of the swap also authorizes `add_signer`, `add_context_rule` or `upgrade`.
+   Today the wallet clients refuse dApp requests that touch the account itself
+   ([latch-web-extension#113](https://github.com/3K1-Labs/latch-web-extension/pull/113),
+   [latch-api#139](https://github.com/3K1-Labs/latch-api/issues/139)); the contract does not.
+   Two consequences we know of:
+   - **A stricter admin rule does not help while `Default` exists.** A
+     `CallContract(self)` rule with a higher threshold (as latch-mobile installs when pairing
+     a second device) does not narrow `Default`; the signer picks the rule per context in
+     `AuthPayload.context_rule_ids`, so one `Default` signer can still authorize self-calls.
+   - **The on-chain check #99 proposes is partial.** Refusing a signature whose contexts mix
+     self and non-self calls stops the nested case, but each authorization entry is checked
+     separately, so a dApp can put the self-call in a second entry of the same transaction.
+     That costs the attacker a second, separate passkey prompt; it does not remove the need
+     for the client check. It would also refuse admin calls routed through `fee-forwarder`
+     (forwarder and self contexts under one signature).
+
+   **Decision:** no contract change for this audit; rely on the client checks and document
+   the risk. We would value the auditor's view on whether the account should enforce this
+   on-chain, and in which form (the mixing check, or a separate admin lane that `Default`
+   cannot use).
 
 ## Build reproducibility
 
