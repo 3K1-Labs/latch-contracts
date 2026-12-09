@@ -96,7 +96,7 @@ impl Upgradeable for LatchSmartAccount {
 }
 ```
 
-Built on OZ's own `Upgradeable` trait (`stellar-contract-utils`, pinned `=0.7.2` — same audited
+Built on OZ's own `Upgradeable` trait (`stellar-contract-utils`, pinned `=0.7.3` — same audited
 release as `stellar-accounts`; `upgradeable` was in-scope for the `v0.7.0` audit). Verified this
 exact self-authorized shape (`require_auth()` on the account's own address, `operator` parameter
 present in the trait signature but deliberately unused) already exists as OZ's own reference
