@@ -1869,9 +1869,9 @@ dependencies = [
 
 [[package]]
 name = "stellar-accounts"
-version = "0.7.2"
+version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3fd796d2412b3f5dc2573fd9233cf7748773d9f99faa956c16a94d1b2b5b67d"
+checksum = "c37d5054ca788f5bcce9b7090785ae3c9cfa387b8663178945f42b011ec9140e"
 dependencies = [
  "serde",
  "serde-json-core",
