@@ -168,9 +168,9 @@ jobs:
       # >= 25.2.0 for spec-shaking-v2.
       - name: Install stellar-cli
         if: needs.changes.outputs.code == 'true'
-        uses: stellar/stellar-cli@8e402ea28202950b272fbabc34caad4d2f64fe87 # v27.1.0
+        uses: stellar/stellar-cli@f2a7b74175c34585f3b30a1abf42a2d41cbcc390 # v30.0.1
         with:
-          version: "27.1.0"
+          version: "30.0.1"
 
       - name: Build every contract to WASM (whole workspace)
         if: needs.changes.outputs.code == 'true'

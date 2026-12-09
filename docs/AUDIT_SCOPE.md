@@ -179,7 +179,7 @@ planned as separate work; see Known risk 5.
 ## Build reproducibility
 
 `stellar contract build` (stellar-cli ≥ 25.2.0; the audit-candidate hashes are built with
-30.0.1, CI uses 27.1.0, and the two produce different bytes) at the workspace root builds all
+30.0.1, which CI also uses; 27.1.0 produces different bytes) at the workspace root builds all
 crates. A plain `cargo build --target wasm32v1-none` fails by design (soroban-sdk
 `experimental_spec_shaking_v2`). The build is deterministic: a rebuild at `ace9dbd`
 reproduces all 16 recorded 2026-09-03 testnet hashes byte-for-byte, and a rebuild at the
