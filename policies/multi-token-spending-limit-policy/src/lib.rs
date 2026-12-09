@@ -111,6 +111,10 @@ pub enum Error {
     /// (`amount * price` before scaling down). Fails closed rather than
     /// wrapping or saturating to a value that could misstate the spend.
     AmountConversionOverflow = 12,
+    /// `enforce` was called with no authenticated signers. Every spend must be
+    /// signed by at least one of the rule's signers; without this check a rule
+    /// whose only policy is this one would authorize spends with no signature.
+    NoAuthenticatedSigners = 13,
 }
 
 /// Installation parameters for the multi-token spending limit policy.
@@ -332,6 +336,8 @@ impl Policy for MultiTokenSpendingLimitPolicy {
     ///
     /// # Errors
     ///
+    /// * [`Error::NoAuthenticatedSigners`] - When no signer of the rule
+    ///   authenticated.
     /// * [`Error::InvalidTransferArgs`] - When the context is not a
     ///   `Context::Contract` invocation of `transfer`, the amount argument is
     ///   missing or malformed, or the amount is negative.
@@ -351,11 +357,15 @@ impl Policy for MultiTokenSpendingLimitPolicy {
     fn enforce(
         e: &Env,
         context: Context,
-        _authenticated_signers: Vec<Signer>,
+        authenticated_signers: Vec<Signer>,
         context_rule: ContextRule,
         smart_account: Address,
     ) {
         smart_account.require_auth();
+
+        if authenticated_signers.is_empty() {
+            panic_with_error!(e, Error::NoAuthenticatedSigners)
+        }
 
         let Context::Contract(ContractContext { contract: target, fn_name, args }) = context else {
             panic_with_error!(e, Error::InvalidTransferArgs)

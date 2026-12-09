@@ -24,7 +24,7 @@ deploy before submission — tracked in [`BUILD.md`](BUILD.md). Threat model in
 [THREAT_MODEL.md](THREAT_MODEL.md); executed test evidence in [TEST_EVIDENCE.md](TEST_EVIDENCE.md).
 
 **Baseline update 2026-12-09 (pre-kickoff):** `audit-v1` moves from `a366bd0` to the commit
-merging two changes, both made before kickoff:
+merging three changes, all made before kickoff:
 
 1. **OpenZeppelin `0.7.2` → `0.7.3`** for
    [GHSA-jpg9-m7w4-c7wc](https://github.com/OpenZeppelin/stellar-contracts/security/advisories/GHSA-jpg9-m7w4-c7wc)
@@ -37,6 +37,12 @@ merging two changes, both made before kickoff:
    the constructor's `Default` rule and the account's only admin lane; losing it locks the
    account permanently, `upgrade` included. OZ's v0.8.0 audit (L-02) records the same gap
    upstream; OZ resolved it with documentation only.
+3. **Multi-token spending-limit policy requires a signer.** `enforce` ignored its
+   `authenticated_signers` argument, so a `CallContract(token)` rule whose only policy was
+   `multi-token-spending-limit-policy` authorized transfers up to the USD cap with an empty
+   signer map. Found by an internal repro (2026-10-17); no client installs this policy. It
+   now fails with `NoAuthenticatedSigners = 13`, matching our other policies and OZ's
+   `spending_limit` (`NotAllowed`). Regression tests drive `do_check_auth` end to end.
 
 All 16 contracts are rebuilt with stellar-cli 30.0.1 and redeployed; hashes in
 [`BUILD.md`](BUILD.md).
