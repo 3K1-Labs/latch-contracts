@@ -1860,18 +1860,18 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stellar-access"
-version = "0.7.2"
+version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5aae4c50000565b08e97241a06cfb2cff4c3dfde12bdafa0b5303aca22139f38"
+checksum = "c63280d433e87e3246d3f52f819170ac4b54ba08816429bbed2e91efc2f8f309"
 dependencies = [
  "soroban-sdk",
 ]
 
 [[package]]
 name = "stellar-accounts"
-version = "0.7.2"
+version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3fd796d2412b3f5dc2573fd9233cf7748773d9f99faa956c16a94d1b2b5b67d"
+checksum = "c37d5054ca788f5bcce9b7090785ae3c9cfa387b8663178945f42b011ec9140e"
 dependencies = [
  "serde",
  "serde-json-core",
@@ -1880,36 +1880,36 @@ dependencies = [
 
 [[package]]
 name = "stellar-contract-utils"
-version = "0.7.2"
+version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c45490c0ca2176bf9283445f59734ab304b17153f55fe9155de7f5cdffa4a85"
+checksum = "7544eeaa142491d17d60d575c2178ce9ad22385499906878ee89d9302875c390"
 dependencies = [
  "soroban-sdk",
 ]
 
 [[package]]
 name = "stellar-fee-abstraction"
-version = "0.7.2"
+version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e38b085cd58796d87b513e64a1972d059d10dc303534a0e57f0d698140ae081a"
+checksum = "252a800243aad0d59c743320ecd46ab7e2e930068e85f8bda6c1768a97e57676"
 dependencies = [
  "soroban-sdk",
 ]
 
 [[package]]
 name = "stellar-governance"
-version = "0.7.2"
+version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4828d07c8f3ae45483bdfd41e7e3aa43b4da3dbff1733d77c0f76bf247f01e6"
+checksum = "50965473ab8c29bd2f873697fe872ac807ccbee83f6604dc46d5209ef6d09a6b"
 dependencies = [
  "soroban-sdk",
 ]
 
 [[package]]
 name = "stellar-macros"
-version = "0.7.2"
+version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a512f2975f47ab532537c7b3cc845bd5a39cab8f8c52c16388a26482f201883"
+checksum = "8c8f37f1d1a36892e4dcf085f157ff59a3755c5c84915a17cdbda7200d85783b"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1939,9 +1939,9 @@ dependencies = [
 
 [[package]]
 name = "stellar-tokens"
-version = "0.7.2"
+version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14c69421f52f418e0ebd343a6046aea3a3d1a4b0544debdf88780173d88c9d9b"
+checksum = "82f89ba7111187fe149f21eeba84444a23d07c93b80ad9a8c26be3092c8a6f2d"
 dependencies = [
  "soroban-sdk",
  "stellar-contract-utils",

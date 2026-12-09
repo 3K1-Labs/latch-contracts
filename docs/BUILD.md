@@ -6,37 +6,54 @@ not preserved as history. Every entry points at a physically archived copy of th
 under `deployments/artifacts/<contract>-<wasm-hash>/`, so a recorded hash can always be checked
 against the bytes it was computed from (see `deployments/README.md`).
 
-**Baseline reconciliation 2026-09-08 / -09.** The deployment below is source `ace9dbd`, the
-commit `audit-v1` pointed at until 2026-09-08. The tag now tracks the audit baseline — the
-`main` commit merging PR #88 (Almanax triage), PR #89 (this packet) and PR #90 (threat-model
-`Tamper.2` fix), see [`AUDIT_SCOPE.md`](AUDIT_SCOPE.md). A fresh `stellar contract build` was
-run at `ace9dbd`, at `6b34ccc` (PR #88) and at the `audit-v1` commit (stellar-cli 27.1.0,
-rustc 1.94.1) to establish exactly what a redeploy from the audit baseline changes:
+## Audit candidate — `audit-v1` after the 0.7.3 / rule-0 guard PR (2026-12-09)
 
-- At `ace9dbd`: all 16 recorded hashes below reproduce **byte-for-byte** — the build is
-  deterministic and this deployment record is verified.
-- **12 of 16 crates are byte-identical** to the record below and need no redeploy — all four
-  verifiers, `threshold-policy`, `weighted-threshold-policy`, `session-policy`,
-  `spending-limit-policy`, `parameter-scoped-policy`, `recipient-allowlist-policy`,
-  `fee-forwarder`, `vesting-schedule`.
-- **4 crates changed** and require a fresh testnet deploy from the `audit-v1` commit before
-  the audit submission:
+The `audit-v1` tag moves to the `main` commit that merges this PR. Relative to the previous
+`audit-v1` (`a366bd0`) it changes three things:
 
-  | Contract | Recorded `ace9dbd` (full hash in its section below) | Rebuilt at `audit-v1` | Why it changed |
-  |---|---|---|---|
-  | Latch Smart Account | `85f4e1d77f4f…` | `47601b58e92847a1ae01bc265dd9e294956662f3dacf50871a7e7b4913342a5d` | Doc-comment on `__constructor` → embedded contract spec only; no executable change |
-  | Account Factory | `26c48c109685…` | `c2a80e2ac337968320c059e414cd9dc76625a576d5b159ac81d24060f8a036e5` | Doc-comment on `__constructor` → embedded contract spec only; no executable change |
-  | Timelock Vault template | `07e04c1a0fdd…` | `195f2070b6f492c1be1f6123edb3a524360b2f23317a20f4933b9b8cf6d4ad63` | Almanax #3 fix: `bump_ttl()` + TTL refresh on deposit |
-  | Multi-Token Spending Limit Policy | `6c481faba9a6…` | `66c3f9af3f1323a3ee788612f2508d11644a3cce3637dd8f865508a8886cec15` | Almanax #7/#8 fix (reject non-positive / future price) **and** threat-model `Tamper.2` fix: per-token `decimals()` normalization + checked USD conversion |
+1. **All OpenZeppelin crates `=0.7.2` → `=0.7.3`.** Only `stellar-accounts` changed code
+   ([GHSA-jpg9-m7w4-c7wc](https://github.com/OpenZeppelin/stellar-contracts/security/advisories/GHSA-jpg9-m7w4-c7wc):
+   `Delegated` signers could authorize without keys). The other five crates' 0.7.3 releases
+   differ from 0.7.2 only in their version number and README, but the version feeds the
+   compiled symbol names, so `smart_account` and `fee_forwarder` bytes shift with no
+   behavioural change.
+2. **Rule-0 guard in `LatchSmartAccount`** ([#94](https://github.com/3K1-Labs/latch-contracts/issues/94)):
+   `remove_context_rule(0)` and `update_context_rule_valid_until(0, Some(_))` are refused
+   (errors `4002` / `4003`).
+3. **Toolchain:** built with stellar-cli **30.0.1** and rustc 1.94.1. The earlier records were
+   built with stellar-cli 27.1.0, which produces different bytes from the same source, so
+   every hash below differs from the 2026-09-03 deployment record and **all 16 contracts are
+   redeployed** from the tagged commit before submission. CI still pins 27.1.0
+   (`.github/workflows/rust.yml`); reproduce these hashes with 30.0.1.
 
-The smart-account and factory rows are non-behavioural doc-comment changes from PR #88; only
-`timelock-vault` and `multi-token-spending-limit-policy` changed executable logic. The
-"Rebuilt at `audit-v1`" hashes are reproducible with `stellar contract build` at the tag
-(same stellar-cli / rustc); doc-comment edits shift the embedded contract spec, so these
-are re-derived from the exact tagged tree, not carried over from a branch build.
+Reproduce with `stellar contract build` at the tag and `shasum -a 256
+target/wasm32v1-none/release/<crate>.wasm`:
 
-Do not describe the binaries below as the post-fix audit candidate. This record is replaced
-in full when the `audit-v1` commit is deployed to testnet.
+| Contract | WASM hash (stellar-cli 30.0.1) |
+|---|---|
+| Latch Smart Account | `a4f6c051d6ec4224488505c3f395cc52b9480f8469baf9f43e479235f0341723` |
+| Account Factory | `e9556dacd6faa1b90ae16fb16532c59bf45ad3a9f8fdfe4f93b1fab4273c75df` |
+| Ed25519 Verifier | `8f8c30babee3a161a0ac5dad9b3ef678ade736eee94df5548d948c42de83f05f` |
+| P-256 Verifier | `d4dbd504f5abb679ff38a35cf5e62ecb3f3dc4b74f09fb74341c9b1a96cfea77` |
+| secp256k1 Verifier | `8992557cf230873cbb12100c3f084a073bade3e65f9034fba954aa6903274c3a` |
+| WebAuthn Verifier | `2ebe0d4132aa3d054748e537f837f28cd462f2a8850741b011a0effba4337f47` |
+| Threshold Policy | `f90651a11f0f99a0e4ab976d8663512b5644a27dbbc64841f39d36b4d8f3e8a5` |
+| Weighted Threshold Policy | `2c2dd4e7b6b8919bd6723cec04db17d1e5aaff19a6094c02fc4ac9a6d8e3ac06` |
+| Session Policy | `6ad1ee818f9112179dc4dbeb22f3e88737355bef13b90204f5ae3b3e856384ac` |
+| Spending Limit Policy | `afc5ed8f0fe794db83c438760b35246f42a534f4a552794884a3eabf0e1deaa1` |
+| Multi-Token Spending Limit Policy | `97afaf9060c710c3664f24779f259906f77a658b313bfb87cd3aeb490e109693` |
+| Parameter-Scoped Policy | `6389a4f4d8ad8853045baf8a2afa3c72428bd6c7de79b8465c87ef831055edb2` |
+| Recipient Allowlist Policy | `1eca7b5d3df6bf5cce03e8045ebbe61334a01464afa386bad49ea00f220e140b` |
+| Fee Forwarder | `91aec47e7869ae958219d00a0edd99858a8d41d67a1e2ce51700672b76dd8bf2` |
+| Timelock Vault template | `39f22341e384bab00965aa1d919a407a6e158e6db1604d19cb86a4e8c0a5fb72` |
+| Vesting Schedule template | `fe062593272b8fc6b260c9c508d8690915348a28cb06120fd5bf39cc202431c1` |
+
+The factory stores the smart-account WASM hash as a constructor argument, so its own hash
+is unchanged by the account change; the redeployed factory is constructed with the new
+smart-account hash above.
+
+Do not describe the binaries below as the audit candidate. The record below is the
+2026-09-03 testnet deployment and is replaced in full when the audit candidate is deployed.
 
 ## Testnet — 2026-09-03, source commit `ace9dbd` (`audit-v1` pointed here until 2026-09-08)
 
