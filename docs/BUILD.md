@@ -6,10 +6,10 @@ not preserved as history. Every entry points at a physically archived copy of th
 under `deployments/artifacts/<contract>-<wasm-hash>/`, so a recorded hash can always be checked
 against the bytes it was computed from (see `deployments/README.md`).
 
-## Audit candidate — `audit-v1` after the 0.7.3 / rule-0 guard PR (2026-12-09)
+## Audit candidate — `audit-v1` after the 0.7.3 / rule-0 guard / multi-token signer PRs (2026-12-09)
 
-The `audit-v1` tag moves to the `main` commit that merges this PR. Relative to the previous
-`audit-v1` (`a366bd0`) it changes three things:
+`audit-v1` points at the `main` commit merging the multi-token signer fix. Relative to the
+earlier `audit-v1` (`a366bd0`) it changes four things:
 
 1. **All OpenZeppelin crates `=0.7.2` → `=0.7.3`.** Only `stellar-accounts` changed code
    ([GHSA-jpg9-m7w4-c7wc](https://github.com/OpenZeppelin/stellar-contracts/security/advisories/GHSA-jpg9-m7w4-c7wc):
@@ -20,7 +20,11 @@ The `audit-v1` tag moves to the `main` commit that merges this PR. Relative to t
 2. **Rule-0 guard in `LatchSmartAccount`** ([#94](https://github.com/3K1-Labs/latch-contracts/issues/94)):
    `remove_context_rule(0)` and `update_context_rule_valid_until(0, Some(_))` are refused
    (errors `4002` / `4003`).
-3. **Toolchain:** built with stellar-cli **30.0.1** and rustc 1.94.1. The earlier records were
+3. **Multi-token spending-limit policy requires a signer.** `enforce` ignored
+   `authenticated_signers`, so a `CallContract(token)` rule whose only policy was this one
+   authorized transfers up to the USD cap with no signature. It now panics with
+   `NoAuthenticatedSigners = 13` when no signer authenticated, as every other policy does.
+4. **Toolchain:** built with stellar-cli **30.0.1** and rustc 1.94.1. The earlier records were
    built with stellar-cli 27.1.0, which produces different bytes from the same source, so
    every hash below differs from the 2026-09-03 deployment record and **all 16 contracts are
    redeployed** from the tagged commit before submission. CI still pins 27.1.0
@@ -41,7 +45,7 @@ target/wasm32v1-none/release/<crate>.wasm`:
 | Weighted Threshold Policy | `2c2dd4e7b6b8919bd6723cec04db17d1e5aaff19a6094c02fc4ac9a6d8e3ac06` |
 | Session Policy | `6ad1ee818f9112179dc4dbeb22f3e88737355bef13b90204f5ae3b3e856384ac` |
 | Spending Limit Policy | `afc5ed8f0fe794db83c438760b35246f42a534f4a552794884a3eabf0e1deaa1` |
-| Multi-Token Spending Limit Policy | `97afaf9060c710c3664f24779f259906f77a658b313bfb87cd3aeb490e109693` |
+| Multi-Token Spending Limit Policy | `d23e812965bf8b2fd6c4a35467a79e79b3791d2fa78d9d2c9e7cedda34c0c9d9` |
 | Parameter-Scoped Policy | `6389a4f4d8ad8853045baf8a2afa3c72428bd6c7de79b8465c87ef831055edb2` |
 | Recipient Allowlist Policy | `1eca7b5d3df6bf5cce03e8045ebbe61334a01464afa386bad49ea00f220e140b` |
 | Fee Forwarder | `91aec47e7869ae958219d00a0edd99858a8d41d67a1e2ce51700672b76dd8bf2` |

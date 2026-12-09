@@ -868,3 +868,123 @@ fn update_context_rule_valid_until_still_requires_self_auth() {
 
     client.update_context_rule_valid_until(&super::ADMIN_CONTEXT_RULE_ID, &None);
 }
+
+// ---------------------------------------------------------------------------
+// Multi-token spending-limit policy must require a signature. Regression for
+// the 2026-10-17 repro: a CallContract(token) rule whose only policy was the
+// multi-token policy authorized a transfer with an empty signer map.
+// ---------------------------------------------------------------------------
+
+mod multi_token_mocks {
+    use soroban_sdk::{contract, contractimpl, contracttype, Env, Val};
+
+    #[contracttype]
+    #[derive(Clone)]
+    pub struct PriceData {
+        pub price: i128,
+        pub timestamp: u64,
+    }
+
+    #[contract]
+    pub struct MockOracle;
+
+    #[contractimpl]
+    impl MockOracle {
+        pub fn decimals(_e: Env) -> u32 {
+            8
+        }
+
+        pub fn lastprice(e: Env, _asset: Val) -> Option<PriceData> {
+            Some(PriceData { price: 100_000_000, timestamp: e.ledger().timestamp() })
+        }
+    }
+
+    #[contract]
+    pub struct MockToken;
+
+    #[contractimpl]
+    impl MockToken {
+        pub fn decimals(_e: Env) -> u32 {
+            0
+        }
+    }
+}
+
+/// Account with a `CallContract(token)` rule bound to one session signer whose
+/// only policy is the multi-token spending-limit policy ($1,000 cap).
+fn setup_multi_token_rule(env: &Env) -> (Address, Address, u32, Vec<Signer>) {
+    use multi_token_spending_limit_policy::{
+        MultiTokenSpendingLimitAccountParams, MultiTokenSpendingLimitPolicy,
+    };
+
+    env.mock_all_auths();
+    env.ledger().set_sequence_number(1_000);
+    env.ledger().set_timestamp(1_000_000);
+
+    let (account_id, client) = register_account(env, &default_signers(env), &Map::new(env));
+    let token = env.register(multi_token_mocks::MockToken, ());
+    let oracle = env.register(multi_token_mocks::MockOracle, ());
+    let session_signers = vec![env, Signer::Delegated(Address::generate(env))];
+
+    let rule = client.add_context_rule(
+        &ContextRuleType::CallContract(token.clone()),
+        &String::from_str(env, "spend"),
+        &None,
+        &session_signers,
+        &Map::new(env),
+    );
+    let policy = env.register(MultiTokenSpendingLimitPolicy, ());
+    let params: Val = MultiTokenSpendingLimitAccountParams {
+        spending_limit_usd: 1_000,
+        period_ledgers: 100,
+        oracle_address: oracle,
+        allowed_tokens: vec![env, token.clone()],
+    }
+    .into_val(env);
+    client.add_policy(&rule.id, &policy, &params);
+
+    (account_id, token, rule.id, session_signers)
+}
+
+fn token_transfer_context(env: &Env, token: &Address, amount: i128) -> Context {
+    get_context(
+        token.clone(),
+        Symbol::new(env, "transfer"),
+        vec![
+            env,
+            Address::generate(env).into_val(env),
+            Address::generate(env).into_val(env),
+            amount.into_val(env),
+        ],
+    )
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #13)")] // multi-token NoAuthenticatedSigners
+fn multi_token_only_rule_rejects_unsigned_spend() {
+    let env = Env::default();
+    let (account_id, token, rule_id, _session_signers) = setup_multi_token_rule(&env);
+
+    let contexts = Vec::from_array(&env, [token_transfer_context(&env, &token, 999)]);
+    let empty = create_signatures(&env, &Vec::new(&env), vec![&env, rule_id]);
+    let payload_hash = env.crypto().sha256(&Bytes::from_array(&env, &[7u8; 32]));
+
+    env.as_contract(&account_id, || {
+        let _ = smart_account::do_check_auth(&env, &payload_hash, &empty, &contexts);
+    });
+}
+
+#[test]
+fn multi_token_only_rule_accepts_signed_spend() {
+    let env = Env::default();
+    let (account_id, token, rule_id, session_signers) = setup_multi_token_rule(&env);
+
+    let contexts = Vec::from_array(&env, [token_transfer_context(&env, &token, 999)]);
+    let signed = create_signatures(&env, &session_signers, vec![&env, rule_id]);
+    let payload_hash = env.crypto().sha256(&Bytes::from_array(&env, &[7u8; 32]));
+
+    env.as_contract(&account_id, || {
+        let result = smart_account::do_check_auth(&env, &payload_hash, &signed, &contexts);
+        assert!(result.is_ok());
+    });
+}
