@@ -165,7 +165,7 @@ planned as separate work; see Known risk 5.
    one fee (at most `max_fee_amount`, paid to the forwarder) for a call that needs no approval
    from it; (b) a shared wallet listing two `Delegated` accounts that share one passkey counts
    one signature as two votes. Fixed by OZ 0.8.0 (PR #868: the digest binds the account
-   address), which we plan to adopt after this audit.
+   address), which we plan to adopt after this audit ([#103](https://github.com/3K1-Labs/latch-contracts/issues/103)).
 6. **CAP-71 `delegate_auth` variant of GHSA-jpg9 (OZ v0.8.0 audit, CR-01).** If another custom
    account D delegates its authentication to a Latch account A via `delegate_auth`, and A lists
    `Delegated(D)`, D is authorized without a key. A cannot detect this; the victim is D. No
