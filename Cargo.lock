@@ -537,6 +537,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "deposit-sweep-common"
+version = "0.0.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "deposit-sweep-installer"
+version = "0.0.0"
+dependencies = [
+ "deposit-sweep-common",
+ "deposit-sweep-policy",
+ "smart-account",
+ "soroban-sdk",
+ "stellar-accounts",
+]
+
+[[package]]
+name = "deposit-sweep-policy"
+version = "0.0.0"
+dependencies = [
+ "deposit-sweep-common",
+ "smart-account",
+ "soroban-sdk",
+ "stellar-accounts",
+]
+
+[[package]]
 name = "der"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
