@@ -21,6 +21,7 @@ soroban-sdk = { version = "30.0.0", features = ["testutils"] }
 # Same ML-DSA implementation soroban-env-host 30 verifies with.
 ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc"] }
 sha2 = { version = "0.10", default-features = false }
+p256 = { version = "0.13.2", default-features = false, features = ["ecdsa", "arithmetic"] }
 
 [profile.release]
 opt-level = "z"

@@ -1190,6 +1190,7 @@ name = "mldsa-verifier"
 version = "0.0.0"
 dependencies = [
  "ml-dsa",
+ "p256",
  "sha2",
  "soroban-sdk",
 ]

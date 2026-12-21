@@ -1,14 +1,14 @@
 # ML-DSA Verifier Spec
 
-A stateless Soroban contract that verifies ML-DSA-65 (FIPS 204) signatures for Latch smart accounts. It's deployed once and shared by every account that uses an ML-DSA signer. It exists for the post-quantum account flow in the latch-web `/demo`.
+A stateless Soroban contract that verifies ML-DSA-65 (FIPS 204) signatures for Latch smart accounts. It's deployed once and shared by every account that uses an ML-DSA signer. The latch-web `/demo` is its first user.
 
-**Status: demo / experimental.** Not part of `audit-v1` and not audited. Testnet only.
+**Status: audit candidate, not yet audited.** It's outside `audit-v1` and the OtterSec engagement that started on 21 December 2026, and is deferred to a later one. Testnet only until it's audited.
 
 ## Why this verifier exists
 
 Protocol 30 ("Bell") added ML-DSA signature verification as host functions (CAP-0087). It applies to contracts only: transaction envelopes and fee payers stay Ed25519. A smart account can therefore require a post-quantum signature to authorize its actions by using an `External` signer whose verifier calls the host function.
 
-OpenZeppelin's `stellar-accounts` has no ML-DSA verifier (OpenZeppelin/stellar-contracts#1014 is an open community request) and is still on soroban-sdk 28 (#995). This contract fills the gap without depending on `stellar-accounts`: it implements the `Verifier` interface by function name, and accounts built on `stellar-accounts` 0.7.2 call it through `VerifierClient` like any other verifier.
+OpenZeppelin's `stellar-accounts` has no ML-DSA verifier (OpenZeppelin/stellar-contracts#1014 is an open community request) and is still on soroban-sdk 28 (#995). This contract fills the gap without depending on `stellar-accounts`: it implements the `Verifier` interface by function name, and accounts built on `stellar-accounts` 0.7.x call it through `VerifierClient` like any other verifier. It works with the `audit-v1` account unchanged.
 
 ## Interface
 
@@ -21,7 +21,7 @@ OpenZeppelin's `stellar-accounts` has no ML-DSA verifier (OpenZeppelin/stellar-c
 ## Formats
 
 - **`key_data`**: `sha256(public_key)`, 32 bytes.
-  - An ML-DSA-65 public key is 1,952 bytes, over `stellar-accounts`' `MAX_EXTERNAL_KEY_SIZE` (256 bytes, enforced in 0.7.2), so the account stores a commitment.
+  - An ML-DSA-65 public key is 1,952 bytes, over `stellar-accounts`' `MAX_EXTERNAL_KEY_SIZE` (256 bytes, enforced in 0.7.x), so the account stores a commitment.
   - Two signers with the same key therefore canonicalize to the same bytes, and the account's duplicate-signer check works.
 - **`sig_data`**: XDR of the contract type:
   ```rust
@@ -36,6 +36,8 @@ OpenZeppelin's `stellar-accounts` has no ML-DSA verifier (OpenZeppelin/stellar-c
 - **Context**: `latch-mldsa-v1`.
   - Signatures made with any other context fail, including the empty context and `nido-mldsa-v1` (the format several other Stellar projects share).
   - This is the Latch ML-DSA signing convention: clients must sign with exactly this context.
+  - Having our own context keeps a signature made for another app from verifying here, even if the user has the same key in both. The cost is that a signer hardcoded to another context can't sign for a Latch account.
+  - Whether OpenZeppelin will define a shared context is an open question on OpenZeppelin/stellar-contracts#1014.
 
 ## Errors
 
@@ -55,9 +57,32 @@ These codes overlap the range #1014 proposes for an OpenZeppelin verifier (3100â
 - **Key custody is the client's responsibility.** The `/demo` keeps the ML-DSA seed in browser storage (IndexedDB). That's acceptable for a testnet demo, not for production funds.
 - **Verification runs in the host.** The ML-DSA code is Stellar Core's (the `ml-dsa` crate in soroban-env-host 30), not code in this contract. This contract only does the commitment check and the XDR decoding.
 
+## Threat model
+
+The assets, actors and trust boundaries are those of `docs/THREAT_MODEL.md`. This contract has no storage, admin, upgrade function or token access, so the only thing it can get wrong is its answer to "did this key sign this digest?".
+
+| Threat | Response |
+|---|---|
+| **Forged signature** is accepted for a signer. | The host checks the ML-DSA signature. The contract checks that the supplied public key hashes to `key_data` first, so an attacker can't bring their own key. |
+| **Key substitution:** a second public key with the same `key_data`. | Needs a SHA-256 second preimage. |
+| **Signature reuse** from another app or protocol. | The `latch-mldsa-v1` context, and the account's digest. Reuse across two Latch accounts sharing a key is the known risk described under Security notes. |
+| **Duplicate signer** counted twice towards a threshold. | `key_data` is a fixed-length hash, so equal keys have equal `key_data` and the account rejects the second one. |
+| **Malformed input** causes a wrong answer. | `verify` never returns `false`: it returns `true` or panics, so a bad input fails the transaction. |
+| **Bad key registered by the client.** Any 32 bytes are accepted as `key_data`. | Not detectable here, because the public key isn't known until signing. On a rule that needs every signer, a wrong hash locks that rule. Clients must check a signature against the new key before adding it. |
+| **Lost ML-DSA key** on a rule that needs every signer. | Not solved by this contract. The rule can't be used again, and on rule 0 that locks admin access. Clients need a recovery plan before offering this. |
+| **Bug in the host's ML-DSA code.** | Out of this contract's control; it's part of Stellar Core. |
+
 ## Tests
 
-`cargo test` in `demo/mldsa-verifier` runs 9 tests:
+`cargo test` in `latch-verifiers/mldsa-verifier` runs 16 tests.
+
+End to end against the audited account (`src/account_test.rs`), with real authorization entries and signatures. The account and WebAuthn verifier are the `audit-v1` binaries, committed in `testdata/`, and a test checks their hashes against `docs/BUILD.md` at that tag:
+- An ML-DSA-only account sends a payment.
+- It refuses another key, no signature, a forged signature, and a signature for a different amount.
+- A passkey account adds an ML-DSA signer to its Default rule. After that neither signature is enough alone, and both together are.
+- Adding the same ML-DSA key twice is refused.
+
+The verifier on its own (`src/test.rs`):
 - A valid signature.
 - A vector from `@noble/post-quantum` 0.7.1, the library the demo's browser code uses (`test_vectors/`). The test also checks that both implementations derive the same key from the same seed.
 - A wrong digest.
@@ -75,12 +100,27 @@ Signing in the tests uses `ml-dsa` 0.1.2, the same crate the host verifies with.
 Standalone workspace (excluded from the root workspace): soroban-sdk 30 builds WASM only under stellar-cli 30+.
 
 ```bash
-cd demo/mldsa-verifier
+cd latch-verifiers/mldsa-verifier
 cargo test
 stellar contract build   # stellar-cli >= 30.0.0
 ```
 
+| | |
+|---|---|
+| WASM hash | `4db93c25ed4d0a7e0afffe6bca55e1ba572b3e7166f8eeb9c0b63af17c2fec14` |
+| Size | 2,168 bytes |
+| Built with | stellar-cli 30.0.1, soroban-sdk 30.0.0, Rust 1.94.1, committed `Cargo.lock` |
+
+To check the testnet deployment against it:
+
+```bash
+stellar contract fetch --network testnet --id CANULMIBYMDFUYPEIWRTZ3YCH5EAPJ6QL7CXWB4LNCFAGMDK33J7W4J5 --out-file onchain.wasm
+shasum -a 256 onchain.wasm
+```
+
 CI: the `standalone-crates` job in `.github/workflows/rust.yml`.
+
+**Audit tag:** `mldsa-verifier-audit-v1`, to be created on the commit handed to the auditors. The scope is `latch-verifiers/mldsa-verifier/` and this file. It's separate from `audit-v1` because this crate has its own lockfile and soroban-sdk version.
 
 ## Testnet measurements (spike, 2026-12-07)
 
@@ -93,6 +133,6 @@ The spike's verifier had the same logic as this contract. It was built with the 
 | Send 50 XLM under the limit | 5.76M | 7,004 | 0.069 XLM |
 | Send 150 XLM | refused in simulation by the policy (`#3221`), nothing submitted | | |
 
-Testnet deployment of this crate's `stellar contract build` artifact (stellar-cli 30.0.1, 2,168 bytes, wasm hash `d24c547dâ€¦7805`): `CANULMIBYMDFUYPEIWRTZ3YCH5EAPJ6QL7CXWB4LNCFAGMDK33J7W4J5`. It passed the same valid and negative `verify` checks as the spike build.
+Testnet deployment of this crate's `stellar contract build` artifact (stellar-cli 30.0.1, 2,168 bytes, hash as under Build): `CANULMIBYMDFUYPEIWRTZ3YCH5EAPJ6QL7CXWB4LNCFAGMDK33J7W4J5`. It passed the same valid and negative `verify` checks as the spike build.
 
 Spike deployment: verifier `CD5QPHDY4MKNSKMS35XXUXF534KYIHLCNDAK2EFXSZT5MOQBV5BNPBCZ`, account `CCCD6N2LDLUM7TXNZKCNEY4JCC3W53BJ7SNSZ62BAZMGHWMGKJI53O7U`.

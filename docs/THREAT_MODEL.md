@@ -237,3 +237,10 @@ Primary code evidence: [account](../latch-smart-account/src/lib.rs),
 WebAuthn omissions were checked in the locally resolved `stellar-accounts` 0.7.2
 `src/verifiers/webauthn.rs` module documentation; that dependency is pinned by
 [Cargo.toml](../Cargo.toml) and [Cargo.lock](../Cargo.lock).
+
+## Addendum: ML-DSA-65 verifier (outside `audit-v1`)
+
+`latch-verifiers/mldsa-verifier` is a fifth, stateless verifier for post-quantum signers. It
+isn't in the scope or findings above. It sits at the same boundary as the other verifiers (TB3)
+and adds no storage, roles or asset access. Its threats are in
+[its spec](../latch-verifiers/mldsa-verifier-spec.md#threat-model).

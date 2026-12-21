@@ -5,9 +5,9 @@
 //! interface (`verify`, `canonicalize_key`, `batch_canonicalize_key`) by
 //! name, without depending on `stellar-accounts`, so it can use soroban-sdk
 //! 30 and the Protocol 30 ML-DSA host function (CAP-0087) while accounts
-//! built on stellar-accounts 0.7.2 call it as an `External` signer's verifier.
+//! built on stellar-accounts 0.7.x call it as an `External` signer's verifier.
 //!
-//! Formats (see `demo/mldsa-verifier-spec.md`):
+//! Formats (see `latch-verifiers/mldsa-verifier-spec.md`):
 //! - `key_data` = `sha256(public_key)`, 32 bytes. ML-DSA-65 public keys are
 //!   1,952 bytes, over stellar-accounts' 256-byte `MAX_EXTERNAL_KEY_SIZE`.
 //! - `sig_data` = XDR of [`MlDsaSigData`] `{ public_key, signature }`.
@@ -101,5 +101,7 @@ fn check_key_data(e: &Env, key_data: &Bytes) {
     }
 }
 
+#[cfg(test)]
+mod account_test;
 #[cfg(test)]
 mod test;

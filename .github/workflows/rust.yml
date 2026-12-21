@@ -177,7 +177,7 @@ jobs:
         run: stellar contract build
 
   # Crates outside the root workspace (listed in its `exclude`), each its own
-  # workspace with its own lockfile. demo/mldsa-verifier needs soroban-sdk 30
+  # workspace with its own lockfile. latch-verifiers/mldsa-verifier needs soroban-sdk 30
   # for the Protocol 30 ML-DSA host functions (CAP-0087), while the root
   # workspace stays on 26.1, so `discover-workspace`, `fmt --all` and
   # `wasm-build` above never see it. soroban-sdk 30 also refuses to build
@@ -188,7 +188,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        crate: [demo/mldsa-verifier]
+        crate: [latch-verifiers/mldsa-verifier]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 

@@ -13,28 +13,28 @@ use crate::{MlDsaSigData, MlDsaVerifier, MlDsaVerifierClient, MlDsaVerifierError
 const NOBLE_PK: &[u8; 1952] = include_bytes!("../test_vectors/noble_pk.bin");
 const NOBLE_SIG: &[u8; 3309] = include_bytes!("../test_vectors/noble_sig.bin");
 
-struct Signer {
+pub(crate) struct Signer {
     key: ExpandedSigningKey<MlDsa65>,
-    public_key: std::vec::Vec<u8>,
+    pub(crate) public_key: std::vec::Vec<u8>,
 }
 
 impl Signer {
-    fn from_seed(seed: [u8; 32]) -> Self {
+    pub(crate) fn from_seed(seed: [u8; 32]) -> Self {
         let key = ExpandedSigningKey::<MlDsa65>::from_seed(&B32::from(seed));
         let public_key = key.verifying_key().encode().to_vec();
         Self { key, public_key }
     }
 
-    fn sign(&self, msg: &[u8], ctx: &[u8]) -> std::vec::Vec<u8> {
+    pub(crate) fn sign(&self, msg: &[u8], ctx: &[u8]) -> std::vec::Vec<u8> {
         self.key.sign_deterministic(msg, ctx).unwrap().encode().to_vec()
     }
 
-    fn key_data(&self, e: &Env) -> Bytes {
+    pub(crate) fn key_data(&self, e: &Env) -> Bytes {
         Bytes::from_slice(e, &Sha256::digest(&self.public_key))
     }
 }
 
-fn sig_data(e: &Env, public_key: &[u8], signature: &[u8]) -> Bytes {
+pub(crate) fn sig_data(e: &Env, public_key: &[u8], signature: &[u8]) -> Bytes {
     MlDsaSigData {
         public_key: BytesN::from_array(e, public_key.try_into().unwrap()),
         signature: BytesN::from_array(e, signature.try_into().unwrap()),
