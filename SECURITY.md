@@ -24,7 +24,7 @@ workspace:
 - `account-factory/contracts/factory-contract` — the `dummy-*` crates beside
   it are test fixtures only.
 - `latch-verifiers/*` — `ed25519-verifier`, `p256-verifier`,
-  `secp256k1-verifier`, `webauthn-verifier`.
+  `webauthn-verifier`, `mldsa-verifier`.
 - `policies/*` — `threshold-policy`, `weighted-threshold-policy`,
   `session-policy`, `spending-limit-policy`,
   `multi-token-spending-limit-policy`, `parameter-scoped-policy`,

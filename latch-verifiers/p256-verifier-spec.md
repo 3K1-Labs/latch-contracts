@@ -6,6 +6,9 @@
 > `secp256k1-verifier-spec.md`. Build from this spec, matching the structure of
 > `ed25519-verifier`/`secp256k1-verifier`: thin `#[contract]` wrapper, `Verifier` trait impl,
 > `src/test.rs` with adversarial negative tests.
+>
+> `secp256k1-verifier` and `secp256k1-verifier-spec.md`, referred to below, were moved off
+> `main` on 2026-12-22 and are kept on branch `archive/secp256k1-verifier`.
 
 ## What this verifier is for
 

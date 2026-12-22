@@ -225,8 +225,8 @@ crate is actually doing:
   see `demo/modified-ed25519-verifier`'s doc for what that quirk looks like
   when a verifier genuinely has one.
 - **Stub contracts**: an intentionally-unimplemented contract (the repo has
-  none right now — `secp256k1-verifier` was this shape before its crate was
-  deleted; see `secp256k1-verifier-spec.md` if it's rebuilt) gets a
+  none right now — `secp256k1-verifier` was this shape once; its crate and
+  spec are on branch `archive/secp256k1-verifier`) gets a
   `// STUB — ...` block comment at the top of the file explaining what's
   missing and why it's still deployed, plus its own `NotImplemented` error
   variant — not a bare `panic!` or `todo!()`.

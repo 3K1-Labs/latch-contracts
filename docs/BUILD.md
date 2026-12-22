@@ -9,7 +9,7 @@ against the bytes it was computed from (see `deployments/README.md`).
 ## Audit candidate — `audit-v1` after the 0.7.3 / rule-0 guard / multi-token signer PRs (2026-12-09)
 
 `audit-v1` points at the `main` commit merging the multi-token signer fix. Relative to the
-earlier `audit-v1` (`a366bd0`) it changes four things:
+earlier `audit-v1` (`a366bd0`) it changes five things:
 
 1. **All OpenZeppelin crates `=0.7.2` → `=0.7.3`.** Only `stellar-accounts` changed code
    ([GHSA-jpg9-m7w4-c7wc](https://github.com/OpenZeppelin/stellar-contracts/security/advisories/GHSA-jpg9-m7w4-c7wc):
@@ -29,6 +29,11 @@ earlier `audit-v1` (`a366bd0`) it changes four things:
    every hash below differs from the 2026-09-03 deployment record and **all 16 contracts are
    redeployed** from the tagged commit before submission. CI builds with the same 30.0.1
    (`.github/workflows/rust.yml`).
+5. **Scope swap (2026-12-22):** the ML-DSA-65 verifier replaces the secp256k1 verifier.
+   secp256k1's source moved to branch `archive/secp256k1-verifier`. The ML-DSA verifier is its
+   own workspace on soroban-sdk 30; build it with `stellar contract build` inside
+   `latch-verifiers/mldsa-verifier` (output in that folder's `target/`). Details in
+   [its spec](../latch-verifiers/mldsa-verifier-spec.md#build).
 
 Reproduce with `stellar contract build` at the tag and `shasum -a 256
 target/wasm32v1-none/release/<crate>.wasm`:
@@ -39,8 +44,8 @@ target/wasm32v1-none/release/<crate>.wasm`:
 | Account Factory | `e9556dacd6faa1b90ae16fb16532c59bf45ad3a9f8fdfe4f93b1fab4273c75df` |
 | Ed25519 Verifier | `8f8c30babee3a161a0ac5dad9b3ef678ade736eee94df5548d948c42de83f05f` |
 | P-256 Verifier | `d4dbd504f5abb679ff38a35cf5e62ecb3f3dc4b74f09fb74341c9b1a96cfea77` |
-| secp256k1 Verifier | `8992557cf230873cbb12100c3f084a073bade3e65f9034fba954aa6903274c3a` |
 | WebAuthn Verifier | `2ebe0d4132aa3d054748e537f837f28cd462f2a8850741b011a0effba4337f47` |
+| ML-DSA-65 Verifier (own workspace) | `4aaa1784670f464110d2213ec23a8d7433fb76e6985fd7f0e93bd31303d2506f` |
 | Threshold Policy | `f90651a11f0f99a0e4ab976d8663512b5644a27dbbc64841f39d36b4d8f3e8a5` |
 | Weighted Threshold Policy | `2c2dd4e7b6b8919bd6723cec04db17d1e5aaff19a6094c02fc4ac9a6d8e3ac06` |
 | Session Policy | `6ad1ee818f9112179dc4dbeb22f3e88737355bef13b90204f5ae3b3e856384ac` |
@@ -231,6 +236,9 @@ verify
 ```
 
 ## secp256k1 Verifier
+
+> Source removed from `main` on 2026-12-22 and kept on branch `archive/secp256k1-verifier`.
+> This testnet deployment stays until the testnet redeploy, which will not include it.
 
 | Field | Value |
 |---|---|

@@ -47,9 +47,17 @@ merging three changes, all made before kickoff:
 All 16 contracts are rebuilt with stellar-cli 30.0.1 and redeployed; hashes in
 [`BUILD.md`](BUILD.md).
 
+**Scope update 2026-12-22 (agreed with OtterSec, no change to the timeline):** the ML-DSA-65
+verifier (`latch-verifiers/mldsa-verifier`) replaces `latch-verifiers/secp256k1-verifier`.
+No Latch client used the secp256k1 verifier, and it will not be deployed to mainnet; its crate
+and spec were moved off `main` to branch `archive/secp256k1-verifier`. The ML-DSA verifier gives
+accounts a post-quantum signer (see Known risk 7). `audit-v1` moves to the commit merging
+this change, so the report covers one commit. No other contract changed.
+
 ## In scope
 
-Every deployable crate in the Cargo workspace. Line counts are non-blank, non-comment Rust in
+Every deployable crate in the Cargo workspace, plus the standalone `latch-verifiers/mldsa-verifier`
+workspace. Line counts are non-blank, non-comment Rust in
 `src/` excluding test modules; test counts are `cargo test` results on 2026-09-02, all passing.
 
 | Crate | Role | Src lines | Tests |
@@ -58,8 +66,8 @@ Every deployable crate in the Cargo workspace. Line counts are non-blank, non-co
 | `account-factory/contracts/factory-contract` | Deterministic account deployment, signer canonicalization, salt derivation (`latch.factory.account.v2`) | 296 | 24 |
 | `latch-verifiers/ed25519-verifier` | Wrapper over OZ `ed25519` verifier | 21 | 8 |
 | `latch-verifiers/p256-verifier` | Stateless raw P-256, own input validation | 45 | 19 |
-| `latch-verifiers/secp256k1-verifier` | Stateless raw secp256k1, recover-and-compare | 58 | 25 |
 | `latch-verifiers/webauthn-verifier` | WebAuthn assertion parsing over P-256 | 29 | 19 |
+| `latch-verifiers/mldsa-verifier` | Stateless ML-DSA-65 over the Protocol 30 host function; `key_data = sha256(public_key)`. Own workspace on soroban-sdk 30; counts as of 2026-12-22 | 59 | 16 |
 | `policies/threshold-policy` | Wrapper over OZ `simple_threshold` | 52 | 0 (see below) |
 | `policies/weighted-threshold-policy` | Wrapper over OZ `weighted_threshold` | 68 | 0 (see below) |
 | `policies/session-policy` | Latch-original: per-rule allowed-function list | 172 | 14 |
@@ -80,7 +88,7 @@ checked USD conversion (threat-model `Tamper.2`, PR #90; now 33 tests). See
 
 **Where to spend the time.** The Latch-original logic is concentrated in `factory-contract`,
 `session-policy`, `parameter-scoped-policy`, `multi-token-spending-limit-policy`,
-`recipient-allowlist-policy`, the two raw verifiers, and `vesting-schedule`. Everything else is a
+`recipient-allowlist-policy`, the raw P-256 and ML-DSA verifiers, and `vesting-schedule`. Everything else is a
 deployable shell over audited OZ code, where the interesting questions are wiring and
 authorization (who can call what), not algorithmic.
 
@@ -92,6 +100,8 @@ exercised anywhere in the workspace. Flagging rather than hiding it.
 ## Explicitly out of scope
 
 - `demo/modified-ed25519-verifier` — reference only, documented as never-to-be-deployed.
+- `secp256k1-verifier` — removed from `main` on 2026-12-22 and kept on
+  branch `archive/secp256k1-verifier` for possible demo use. Not deployed to mainnet.
 - `account-factory/contracts/dummy-account`, `dummy-singleton` — test fixtures.
 - `references/` — gitignored third-party clones for reading, not built or shipped.
 - The `experimental` branch, in particular [PR #53](https://github.com/3K1-Labs/latch-contracts/pull/53)
@@ -109,6 +119,12 @@ exercised anywhere in the workspace. Flagging rather than hiding it.
 All OpenZeppelin crates are pinned to `=0.7.3` (`stellar-accounts`, `stellar-contract-utils`,
 `stellar-fee-abstraction`, `stellar-access`, `stellar-macros`, `stellar-tokens`). `soroban-sdk`
 is `26.1`. No git or path dependencies. `Cargo.lock` is committed.
+
+`latch-verifiers/mldsa-verifier` is a separate workspace with its own committed `Cargo.lock`:
+`soroban-sdk 30.0.0` (the first with the CAP-0087 `ml_dsa_65_verify` host function) and no
+OpenZeppelin dependency. It implements OZ's `Verifier` interface by function name, so the
+0.7.3 account calls it unchanged. Its dev-dependencies (`ml-dsa` 0.1.2, `sha2`, `p256`) are
+test-only.
 
 OZ audits `.0` releases only. `0.7.3` is the audited `v0.7.0` plus two unaudited code changes,
 both in `stellar-accounts`: the `0.7.1` spending-limit zero-amount fix, and the `0.7.3`
@@ -152,10 +168,14 @@ planned as separate work; see Known risk 5.
    ([latch-mobile#69](https://github.com/3K1-Labs/latch-mobile/issues/69)). We would value
    the auditor's view on whether OZ has since shipped or recommended a contract-level answer.
 2. **Factory creates accounts with `Ed25519` and `WebAuthn` signers only.** `p256-verifier` and
-   `secp256k1-verifier` are deployed singletons but can only be attached after creation via the
+   `mldsa-verifier` are deployed singletons but can only be attached after creation via the
    account's own signer management. This is the intended v1 shape.
-3. **`secp256k1-verifier` has no validated wallet integration.** Deployed for completeness;
-   the verifier is in scope, the absence of a client flow is not a finding.
+3. **ML-DSA key registration and loss are client responsibilities.** `mldsa-verifier` stores
+   only `sha256(public_key)`, so it cannot tell whether a registered `key_data` matches a real
+   key, and it cannot help a user who loses the key. On a rule that needs every signer, either
+   mistake locks that rule; on rule 0 that is the account's admin lane. Clients must check a
+   signature from the new key before adding it and offer recovery. Signatures use the empty
+   FIPS 204 context (details in the verifier's spec).
 4. **No storage-migration strategy** for a future breaking account change. None exists yet to
    migrate; the `upgrade()` mechanism is OZ's `update_current_contract_wasm` wrapper.
 5. **Signatures are not bound to the account (OZ 0.7.x, fixed in 0.8.0).** The digest a signer
@@ -179,8 +199,9 @@ planned as separate work; see Known risk 5.
 7. **Admin signers are quantum-vulnerable.** Rule 0's signers are P-256 (passkey) or Ed25519
    keys. The rule-0 guard fixes the rule, not its signers: they can still be replaced with
    `add_signer` / `remove_signer`, which is the migration path to a post-quantum verifier. The
-   migration must happen before a break, since a forged signature controls rule 0. The ML-DSA
-   verifier on `feat/demo-account-factory` is a demo and outside this scope.
+   migration must happen before a break, since a forged signature controls rule 0. The
+   in-scope `mldsa-verifier` is that migration target: adding an ML-DSA signer to rule 0
+   (tested as passkey + ML-DSA, both required) needs no account change.
 8. **One signature can approve a dApp call and an admin change together
    ([#99](https://github.com/3K1-Labs/latch-contracts/issues/99), defense in depth for
    GHSA-8hrp-6gcr-xm48).** Accounts have one `Default` rule, and `Default` matches every
@@ -215,5 +236,6 @@ crates. A plain `cargo build --target wasm32v1-none` fails by design (soroban-sd
 `experimental_spec_shaking_v2`). The build is deterministic: a rebuild at `ace9dbd`
 reproduces all 16 recorded 2026-09-03 testnet hashes byte-for-byte, and a rebuild at the
 `audit-v1` commit `6b34ccc` reproduced 12 of them with 27.1.0. The current audit-candidate
-hashes, built with 30.0.1, are in [`BUILD.md`](BUILD.md). Archived artifacts for the
+hashes, built with 30.0.1, are in [`BUILD.md`](BUILD.md). The ML-DSA verifier is built
+separately, with `stellar contract build` inside `latch-verifiers/mldsa-verifier`. Archived artifacts for the
 submitted commit go under `deployments/artifacts/` at deployment time.

@@ -1,7 +1,8 @@
 # Latch Contracts — STRIDE Threat Model
 
 Prepared 2026-09-08 against source commit `6b34ccca8488b197bdf09ced67a72e883bb6eb57`;
-updated 2026-09-09 for the `Tamper.2` fix (PR #90). Status: initial assessment completed;
+updated 2026-09-09 for the `Tamper.2` fix (PR #90) and 2026-12-22 for the ML-DSA verifier
+(see the addendum). Status: initial assessment completed;
 maintainer review and the remaining open treatments below are still pending. This is a
 design assessment, not an independent audit or a claim that every risk has been eliminated.
 No new business risk acceptance is implied by this document.
@@ -25,7 +26,7 @@ calls and collects token fees. A multi-token spending policy queries an external
 ### Scope and assets
 
 The 16 production crates in [AUDIT_SCOPE.md](AUDIT_SCOPE.md) are in scope: the smart account,
-factory, four verifiers, seven policies, fee forwarder, and two templates. The demo verifier,
+factory, four verifiers (Ed25519, P-256, WebAuthn, ML-DSA-65), seven policies, fee forwarder, and two templates. The demo verifier,
 dummy fixtures, experimental branch, and clients/services are outside the contract audit.
 Client/service interactions are modeled here because their trust assumptions affect contracts;
 their implementation and operational controls have not been verified by this review.
@@ -237,3 +238,13 @@ Primary code evidence: [account](../latch-smart-account/src/lib.rs),
 WebAuthn omissions were checked in the locally resolved `stellar-accounts` 0.7.2 (unchanged in 0.7.3)
 `src/verifiers/webauthn.rs` module documentation; that dependency is pinned by
 [Cargo.toml](../Cargo.toml) and [Cargo.lock](../Cargo.lock).
+
+## Addendum: ML-DSA-65 verifier (2026-12-22)
+
+`latch-verifiers/mldsa-verifier` replaced `secp256k1-verifier` in scope on 2026-12-22. It is a
+stateless verifier for post-quantum signers, assessed after the sections above. It sits at the
+same boundary as the other verifiers (TB3) and adds no storage, roles or asset access, so it
+changes no flow or asset above; Spoof.1 applies to it as to every verifier. Its own threats
+(forgery, key substitution, signature reuse, duplicate signers, malformed input, a wrong
+registered key, a lost key) are in
+[its spec](../latch-verifiers/mldsa-verifier-spec.md#threat-model).

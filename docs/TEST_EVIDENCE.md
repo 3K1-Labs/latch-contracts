@@ -51,6 +51,11 @@ All other crates are unchanged from PR #88.
 | Dummy account / dummy singleton | 0 / 0 |
 | Modified Ed25519 demo (excluded) | 10 |
 
+**2026-12-22 scope swap:** `secp256k1-verifier` (25 tests above) was moved off `main`, and
+`latch-verifiers/mldsa-verifier` joined the scope. It is a separate workspace: `cargo test`
+inside it runs 16 tests, 7 of them end to end against the `audit-v1` account and WebAuthn
+verifier binaries; all pass. The rows above are the 2026-09-09 record and are not re-run here.
+
 ## Integration coverage and its limits
 
 | Flow | Test evidence | What it establishes / limitations |
