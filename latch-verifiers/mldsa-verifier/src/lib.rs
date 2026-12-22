@@ -12,15 +12,19 @@
 //!   1,952 bytes, over stellar-accounts' 256-byte `MAX_EXTERNAL_KEY_SIZE`.
 //! - `sig_data` = XDR of [`MlDsaSigData`] `{ public_key, signature }`.
 //! - The signed message is the 32-byte auth digest the account passes in
-//!   `hash`, signed with pure ML-DSA (FIPS 204) and context [`CONTEXT`].
+//!   `hash`, signed with pure ML-DSA (FIPS 204) and the empty context
+//!   ([`CONTEXT`]).
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, panic_with_error, xdr::FromXdr, Bytes,
     BytesN, Env, Vec,
 };
 
-/// FIPS 204 context string every Latch ML-DSA signature binds.
-pub const CONTEXT: &[u8] = b"latch-mldsa-v1";
+/// FIPS 204 context string. Empty: the default every ML-DSA signer produces,
+/// so any standard ML-DSA-65 signer, including hardware keys that can't set a
+/// context, can sign for an account. The signed message is the account's auth
+/// digest, which already binds the network, nonce, expiry and invocation.
+pub const CONTEXT: &[u8] = b"";
 
 /// Length of `key_data`: a SHA-256 commitment to the public key.
 pub const KEY_DATA_LEN: u32 = 32;

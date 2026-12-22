@@ -33,11 +33,11 @@ OpenZeppelin's `stellar-accounts` has no ML-DSA verifier (OpenZeppelin/stellar-c
   Encoded as an `ScMap` with symbol keys in sorted order, 5,332 bytes.
 - **Message**: the 32-byte `hash` the account passes in, which is the account's auth digest: `sha256(signature_payload || xdr(context_rule_ids))`.
 - **Algorithm**: pure ML-DSA-65 (`ML-DSA.Verify`, FIPS 204 Algorithm 3), not HashML-DSA.
-- **Context**: `latch-mldsa-v1`.
-  - Signatures made with any other context fail, including the empty context and `nido-mldsa-v1` (the format several other Stellar projects share).
-  - This is the Latch ML-DSA signing convention: clients must sign with exactly this context.
-  - Having our own context keeps a signature made for another app from verifying here, even if the user has the same key in both. The cost is that a signer hardcoded to another context can't sign for a Latch account.
-  - Whether OpenZeppelin will define a shared context is an open question on OpenZeppelin/stellar-contracts#1014.
+- **Context**: empty, the FIPS 204 default.
+  - Signatures made with any non-empty context fail, including `latch-mldsa-v1` (this verifier's earlier label) and `nido-mldsa-v1` (shared by Starseal, Perch and the Nido PR).
+  - Why empty: every ML-DSA signer produces it, so any standard ML-DSA-65 signer can sign for an account, including hardware keys (Secure Enclave, Android Keystore) whose context support we haven't confirmed. It's also what stellar/soroban-examples' `ml_dsa_account` uses.
+  - What it gives up: a label would also stop the same key's signatures from another app verifying here. The signed message is the account's auth digest, which already binds the network, nonce, expiry and invocation, and Latch ML-DSA keys are made for Latch only.
+  - OpenZeppelin hasn't chosen a context yet (OpenZeppelin/stellar-contracts#1014). If it picks a non-empty one before launch, this is a one-constant change.
 
 ## Errors
 
@@ -65,7 +65,7 @@ The assets, actors and trust boundaries are those of `docs/THREAT_MODEL.md`. Thi
 |---|---|
 | **Forged signature** is accepted for a signer. | The host checks the ML-DSA signature. The contract checks that the supplied public key hashes to `key_data` first, so an attacker can't bring their own key. |
 | **Key substitution:** a second public key with the same `key_data`. | Needs a SHA-256 second preimage. |
-| **Signature reuse** from another app or protocol. | The `latch-mldsa-v1` context, and the account's digest. Reuse across two Latch accounts sharing a key is the known risk described under Security notes. |
+| **Signature reuse** from another app or protocol. | The account's digest: another app would have to get the user to sign this exact 32-byte Soroban digest. No context label, so a key reused in another app that signs arbitrary 32-byte messages is the residual risk; keys are made for Latch only. Reuse across two Latch accounts sharing a key is the known risk described under Security notes. |
 | **Duplicate signer** counted twice towards a threshold. | `key_data` is a fixed-length hash, so equal keys have equal `key_data` and the account rejects the second one. |
 | **Malformed input** causes a wrong answer. | `verify` never returns `false`: it returns `true` or panics, so a bad input fails the transaction. |
 | **Bad key registered by the client.** Any 32 bytes are accepted as `key_data`. | Not detectable here, because the public key isn't known until signing. On a rule that needs every signer, a wrong hash locks that rule. Clients must check a signature against the new key before adding it. |
@@ -88,7 +88,7 @@ The verifier on its own (`src/test.rs`):
 - A wrong digest.
 - A signature by another key.
 - A public key that doesn't match `key_data`.
-- Other contexts.
+- Non-empty contexts, including `latch-mldsa-v1` and `nido-mldsa-v1`.
 - Bad `key_data` lengths.
 - Malformed `sig_data`.
 - Canonicalization.
@@ -107,16 +107,11 @@ stellar contract build   # stellar-cli >= 30.0.0
 
 | | |
 |---|---|
-| WASM hash | `4db93c25ed4d0a7e0afffe6bca55e1ba572b3e7166f8eeb9c0b63af17c2fec14` |
-| Size | 2,168 bytes |
+| WASM hash | `4aaa1784670f464110d2213ec23a8d7433fb76e6985fd7f0e93bd31303d2506f` |
+| Size | 2,143 bytes |
 | Built with | stellar-cli 30.0.1, soroban-sdk 30.0.0, Rust 1.94.1, committed `Cargo.lock` |
 
-To check the testnet deployment against it:
-
-```bash
-stellar contract fetch --network testnet --id CANULMIBYMDFUYPEIWRTZ3YCH5EAPJ6QL7CXWB4LNCFAGMDK33J7W4J5 --out-file onchain.wasm
-shasum -a 256 onchain.wasm
-```
+This build isn't deployed yet. Once it is, check the deployment with `stellar contract fetch --network testnet --id <id> --out-file onchain.wasm` and `shasum -a 256 onchain.wasm`.
 
 CI: the `standalone-crates` job in `.github/workflows/rust.yml`.
 
@@ -133,6 +128,6 @@ The spike's verifier had the same logic as this contract. It was built with the 
 | Send 50 XLM under the limit | 5.76M | 7,004 | 0.069 XLM |
 | Send 150 XLM | refused in simulation by the policy (`#3221`), nothing submitted | | |
 
-Testnet deployment of this crate's `stellar contract build` artifact (stellar-cli 30.0.1, 2,168 bytes, hash as under Build): `CANULMIBYMDFUYPEIWRTZ3YCH5EAPJ6QL7CXWB4LNCFAGMDK33J7W4J5`. It passed the same valid and negative `verify` checks as the spike build.
+Testnet deployment of the **previous** build, which signed with the context `latch-mldsa-v1` (stellar-cli 30.0.1, 2,168 bytes, `4db93c25ed4d0a7e0afffe6bca55e1ba572b3e7166f8eeb9c0b63af17c2fec14`): `CANULMIBYMDFUYPEIWRTZ3YCH5EAPJ6QL7CXWB4LNCFAGMDK33J7W4J5`. It passed the same valid and negative `verify` checks as the spike build. The latch-web `/demo` still signs for it with that context; both move to the empty context together when this build is deployed.
 
 Spike deployment: verifier `CD5QPHDY4MKNSKMS35XXUXF534KYIHLCNDAK2EFXSZT5MOQBV5BNPBCZ`, account `CCCD6N2LDLUM7TXNZKCNEY4JCC3W53BJ7SNSZ62BAZMGHWMGKJI53O7U`.
