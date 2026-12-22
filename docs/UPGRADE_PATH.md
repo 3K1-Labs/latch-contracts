@@ -26,7 +26,7 @@ hadn't been written down in one place.
 |---|---|---|
 | Core account logic (`__check_auth`, context rule engine) | **No** | Only by deploying a new account and migrating signers/funds |
 | Policies (threshold, session, spending-limit) | **Yes, per-account, opt-in** | Account owner calls `remove_policy` + `add_policy` to point their context rule at a new policy contract address |
-| Verifiers (Ed25519 / WebAuthn / Secp256k1) | **Yes, per-signer, opt-in** | Account owner calls `remove_signer` + `add_signer` to re-register against a new verifier address |
+| Verifiers (Ed25519 / P-256 / WebAuthn / ML-DSA) | **Yes, per-signer, opt-in** | Account owner calls `remove_signer` + `add_signer` to re-register against a new verifier address |
 
 `latch-smart-account/README.md`'s security section already states this as a deliberate choice:
 "No external admin. No owner key, no upgrade proxy. Only the account's own signers can mutate it."

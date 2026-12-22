@@ -2,7 +2,7 @@
 
 A stateless Soroban contract that verifies ML-DSA-65 (FIPS 204) signatures for Latch smart accounts. It's deployed once and shared by every account that uses an ML-DSA signer. The latch-web `/demo` is its first user.
 
-**Status: audit candidate, not yet audited.** It's outside `audit-v1` and the OtterSec engagement that started on 21 December 2026, and is deferred to a later one. Testnet only until it's audited.
+**Status: in audit.** Part of `audit-v1` and the OtterSec engagement that started on 21 December 2026. It was added on 22 December, in place of `secp256k1-verifier`. Testnet only until the report.
 
 ## Why this verifier exists
 
@@ -115,7 +115,7 @@ This build isn't deployed yet. Once it is, check the deployment with `stellar co
 
 CI: the `standalone-crates` job in `.github/workflows/rust.yml`.
 
-**Audit tag:** `mldsa-verifier-audit-v1`, to be created on the commit handed to the auditors. The scope is `latch-verifiers/mldsa-verifier/` and this file. It's separate from `audit-v1` because this crate has its own lockfile and soroban-sdk version.
+**Audit tag:** `audit-v1`, the same commit as the rest of the scope. This crate is built separately because it has its own lockfile and soroban-sdk version.
 
 ## Testnet measurements (spike, 2026-12-07)
 
