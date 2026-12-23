@@ -6,6 +6,23 @@ not preserved as history. Every entry points at a physically archived copy of th
 under `deployments/artifacts/<contract>-<wasm-hash>/`, so a recorded hash can always be checked
 against the bytes it was computed from (see `deployments/README.md`).
 
+## Deposit-sweep policy — testnet, not an audit-v1 artifact (2026-12-15)
+
+These two contracts are outside the audit-v1 snapshot. No mainnet address is recorded.
+Built with `stellar contract build` (stellar-cli 30.0.1, rustc 1.100.1). Hashes are sha256
+of the optimized wasm, and they match the hashes the testnet upload returned.
+
+| Contract | WASM hash | Bytes | Testnet address |
+|---|---|---|---|
+| Deposit sweep policy | `58ec9285b93e44798463a2a2bd539db185d7ac7d17ac7cd04a45b4e656e3f34a` | 10626 | `CCLS63FK7NSMGUDQE54I3BY5ZZFEO2HNA2NF75LK46ABDHJTK6GFC52N` |
+| Deposit sweep installer | `01bb66aae226ce5fd75f63d06fa96eaa2b4f1ad9d7cff99a416d77cd738dd1ff` | 3209 | `CCYXZ34N52LP3O3RMRAEXBQQ36OMTTP47OE257RVPKC32BK7QGNIQCOA` |
+
+Archived at `deployments/artifacts/deposit_sweep_policy-58ec9285b93e44798463a2a2bd539db185d7ac7d17ac7cd04a45b4e656e3f34a/`
+and `deployments/artifacts/deposit_sweep_installer-01bb66aae226ce5fd75f63d06fa96eaa2b4f1ad9d7cff99a416d77cd738dd1ff/`.
+The end-to-end run that used these binaries is in
+[`DEPOSIT_SWEEP_AUDIT_SCOPE.md`](DEPOSIT_SWEEP_AUDIT_SCOPE.md). Deploy again with
+`scripts/deploy-deposit-sweep.sh` (it refuses mainnet).
+
 ## Audit candidate — `audit-v1` after the 0.7.3 / rule-0 guard / multi-token signer PRs (2026-12-09)
 
 `audit-v1` points at the `main` commit merging the multi-token signer fix. Relative to the
