@@ -20,6 +20,7 @@ members = [
   "fee-forwarder",
   "templates/timelock-vault",
   "templates/vesting-schedule",
+  "templates/recurring-escrow",
 ]
 # Standalone workspace on soroban-sdk 30 (ML-DSA host functions); see its Cargo.toml.
 exclude = ["latch-verifiers/mldsa-verifier"]
