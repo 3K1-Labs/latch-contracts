@@ -3,9 +3,9 @@
 
 ## Overview
 
-Soroban smart contracts for the Latch auth layer. Provides deterministic smart account creation with support for Ed25519, raw P-256, raw secp256k1, and WebAuthn signers.
+Soroban smart contracts for the Latch auth layer. Provides deterministic smart account creation with support for Ed25519, raw P-256, WebAuthn and ML-DSA-65 (post-quantum) signers.
 
-Latch accounts are Soroban smart accounts — programmable wallets that replace private-key-only authorization with flexible multi-signer, multi-policy authorization. Users can sign transactions with Ed25519 keys, raw P-256 keys, raw secp256k1 keys, passkeys, or any supported combination. Wallet-specific signing flows require separate client integration.
+Latch accounts are Soroban smart accounts — programmable wallets that replace private-key-only authorization with flexible multi-signer, multi-policy authorization. Users can sign transactions with Ed25519 keys, raw P-256 keys, passkeys, ML-DSA-65 keys, or any supported combination. Wallet-specific signing flows require separate client integration.
 
 The system is built on the [OpenZeppelin Stellar Contracts](https://github.com/OpenZeppelin/stellar-contracts) smart account framework.
 
@@ -26,8 +26,8 @@ latch-contracts/
 ├── latch-verifiers/              # Verifier contracts
 │   ├── ed25519-verifier/         # ✅ Ed25519 — raw hash, no wrapping
 │   ├── p256-verifier/             # ✅ P-256 — raw hash, no WebAuthn ceremony
-│   ├── secp256k1-verifier/        # ✅ secp256k1 — raw hash, recover and compare
-│   └── webauthn-verifier/         # ✅ P-256 with a WebAuthn ceremony
+│   ├── webauthn-verifier/         # ✅ P-256 with a WebAuthn ceremony
+│   └── mldsa-verifier/            # ✅ ML-DSA-65 (post-quantum); own workspace on soroban-sdk 30
 ├── policies/                    # Policy contracts
 │   ├── threshold-policy/            # ✅ Simple (unweighted) threshold policy
 │   ├── weighted-threshold-policy/   # ✅ Weighted threshold policy
@@ -68,14 +68,13 @@ Stateless singleton contracts that verify signatures on behalf of smart accounts
 |---|---|---|---|
 | `ed25519-verifier` | Any Ed25519 signer — native keys, SDK-integrated wallets | 32-byte Ed25519 public key | ✅ Implemented |
 | `p256-verifier` | Raw P-256 session or external signers | 65-byte uncompressed SEC1 P-256 key | ✅ Implemented |
-| `secp256k1-verifier` | Raw secp256k1 external signers | 65-byte uncompressed SEC1 secp256k1 key | ✅ Verifier implemented; wallet integration unvalidated |
 | `webauthn-verifier` | Passkeys, Face ID, Touch ID, YubiKey | 65-byte P-256 key + credential ID | ✅ Implemented |
+| `mldsa-verifier` | Post-quantum ML-DSA-65 signers | 32-byte `sha256(public_key)`; the 1,952-byte key travels with each signature | ✅ Implemented |
 
-`secp256k1-verifier` checks a low-S `r[32] || s[32] || recovery_id[1]`
-signature over the raw Latch auth digest. The recovery ID must be raw `0` or
-`1`; clients receiving Ethereum-style `27`/`28` values must normalize them
-off-chain. This does not provide EIP-191, `personal_sign`, or automatic MetaMask
-compatibility.
+`mldsa-verifier` checks a pure ML-DSA-65 signature, with the empty FIPS 204
+context, over the raw Latch auth digest. See
+[`mldsa-verifier-spec.md`](latch-verifiers/mldsa-verifier-spec.md). The earlier
+`secp256k1-verifier` is kept on branch `archive/secp256k1-verifier`.
 
 ### Threshold Policy — `policies/threshold-policy/` ✅
 

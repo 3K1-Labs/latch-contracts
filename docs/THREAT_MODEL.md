@@ -1,7 +1,8 @@
 # Latch Contracts — STRIDE Threat Model
 
 Prepared 2026-09-08 against source commit `6b34ccca8488b197bdf09ced67a72e883bb6eb57`;
-updated 2026-09-09 for the `Tamper.2` fix (PR #90). Status: initial assessment completed;
+updated 2026-09-09 for the `Tamper.2` fix (PR #90) and 2026-12-22 for the ML-DSA verifier
+(see the addendum). Status: initial assessment completed;
 maintainer review and the remaining open treatments below are still pending. This is a
 design assessment, not an independent audit or a claim that every risk has been eliminated.
 No new business risk acceptance is implied by this document.
@@ -25,7 +26,7 @@ calls and collects token fees. A multi-token spending policy queries an external
 ### Scope and assets
 
 The 16 production crates in [AUDIT_SCOPE.md](AUDIT_SCOPE.md) are in scope: the smart account,
-factory, four verifiers, seven policies, fee forwarder, and two templates. The demo verifier,
+factory, four verifiers (Ed25519, P-256, WebAuthn, ML-DSA-65), seven policies, fee forwarder, and two templates. The demo verifier,
 dummy fixtures, experimental branch, and clients/services are outside the contract audit.
 Client/service interactions are modeled here because their trust assumptions affect contracts;
 their implementation and operational controls have not been verified by this review.
@@ -174,7 +175,7 @@ Owners are proposed functional owners; assignment and acceptance require maintai
 |---|---|---|---|
 | Spoof.1 / high | F1–F5, TB1–3: stolen key, forged signature or replay impersonates an account and spends funds. | Account delegates to OZ `do_check_auth`; verifier suites reject wrong payload/key/signature; host is responsible for transaction nonce/network/expiry binding. Add real signed account transactions including replay/wrong-network/expired-auth rejection. A compromised valid key retains its configured authority. | Implemented checks; full-path evidence open / contracts + clients |
 | Spoof.2 / high | F0/F3, TB2/5: substituted factory, signer key or singleton sends pre-funding to attacker-controlled code. | Factory normalizes and salts signer/threshold input; factory tests cover order invariance, changed keys/salt, duplicate signers and idempotent creation. Constructor checks singleton existence, not whether its code is honest. Publish verified deployment hashes; clients independently recompute and verify configuration before funding. | Code controls present; deployment/client verification open / release + clients |
-| Spoof.3 / high | F1/F5, TB1: phishing or incorrect passkey ceremony creates valid but unintended authorization. | WebAuthn tests cover challenge/type, user presence/verification and signature checks. OZ 0.7.2 intentionally omits on-chain origin, RP-ID hash, signature-counter and attestation checks. Verify actual wallet RP/origin and transaction display; do not claim the contract enforces domain identity. | Dependency trust assumption; client evidence open / clients |
+| Spoof.3 / high | F1/F5, TB1: phishing or incorrect passkey ceremony creates valid but unintended authorization. | WebAuthn tests cover challenge/type, user presence/verification and signature checks. OZ 0.7.3 (unchanged from 0.7.2) intentionally omits on-chain origin, RP-ID hash, signature-counter and attestation checks. Verify actual wallet RP/origin and transaction display; do not claim the contract enforces domain identity. | Dependency trust assumption; client evidence open / clients |
 | Tamper.1 / high | F2/F4/F8/F9, TB2–4: relayer/dApp changes target, arguments or fee to redirect assets. | Signed auth tree and forwarder's bounded fee approval constrain input; fee tests cover excess fee, nested auth and missing authorization. Relayer chooses actual fee within the approved maximum. UI must display the maximum and signed target; a correctly signed malicious call remains possible. | Implemented; wallet-to-relayer signed integration open / contracts + clients |
 | Tamper.2 / high | F6/F7, TB4: manipulated prices/precision undercount spend; wrong units, rounding or saturation weaken the cap. | `fetch_price` rejects missing/non-positive/future prices; `enforce` checks freshness, allowed tokens and window total. **Fixed (PR #90):** the pre-fix formula `amount * price / 10^oracle_decimals` ignored token decimals, under-counting a 7-decimal token's spend by 10^7 (the USD cap was effectively inert). `enforce` now normalizes by each allowed token's own `decimals()` (queried and cached at install) — `amount * price / 10^oracle_decimals / 10^token_decimals` — with `checked_*` arithmetic that fails closed on overflow instead of saturating. `spending_limit_usd` is now defined as whole US dollars; sub-dollar transfers truncate to zero. Tests cover 7- and 6-decimal tokens, mixed-decimal windows, the cap biting at realistic scale, dust truncation and the overflow path. Residual: a fresh positive price can still be wrong; oracle-manipulation resistance is out of this contract's control. | Fixed + tested; oracle-honesty residual noted / contracts |
 | Tamper.3 / high | F0/F11, TB3/5: compromised build, singleton or authorized account upgrade installs hostile code. | Lockfile and pinned OZ versions constrain dependency resolution; CI actions are SHA-pinned. `upgrade_requires_self_auth` tests gating. Account upgrade has no storage migration safety check. Verify artifact hashes against a frozen commit; independently review replacement code and migration before upgrades. | Implemented auth; release provenance and future migration open / release + contracts |
@@ -234,6 +235,16 @@ Primary code evidence: [account](../latch-smart-account/src/lib.rs),
 [forwarder](../fee-forwarder/src/lib.rs),
 [timelock](../templates/timelock-vault/src/lib.rs),
 [vesting](../templates/vesting-schedule/src/lib.rs).
-WebAuthn omissions were checked in the locally resolved `stellar-accounts` 0.7.2
+WebAuthn omissions were checked in the locally resolved `stellar-accounts` 0.7.2 (unchanged in 0.7.3)
 `src/verifiers/webauthn.rs` module documentation; that dependency is pinned by
 [Cargo.toml](../Cargo.toml) and [Cargo.lock](../Cargo.lock).
+
+## Addendum: ML-DSA-65 verifier (2026-12-22)
+
+`latch-verifiers/mldsa-verifier` replaced `secp256k1-verifier` in scope on 2026-12-22. It is a
+stateless verifier for post-quantum signers, assessed after the sections above. It sits at the
+same boundary as the other verifiers (TB3) and adds no storage, roles or asset access, so it
+changes no flow or asset above; Spoof.1 applies to it as to every verifier. Its own threats
+(forgery, key substitution, signature reuse, duplicate signers, malformed input, a wrong
+registered key, a lost key) are in
+[its spec](../latch-verifiers/mldsa-verifier-spec.md#threat-model).

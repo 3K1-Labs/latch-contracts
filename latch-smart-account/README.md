@@ -58,7 +58,7 @@ fn upgrade(env: &Env, new_wasm_hash: BytesN<32>, operator: Address)
 | `Signer::Delegated(Address)` | Native Stellar account authorization |
 | `Signer::External(verifier, key_data)` | `verifier.verify(key_data, payload, sig)` |
 
-External kinds: Ed25519 (32-byte key), Secp256k1 (65-byte `0x04`-prefixed), WebAuthn (P-256 + credential ID).
+External kinds: Ed25519 (32-byte key), P-256 (65-byte `0x04`-prefixed), WebAuthn (P-256 + credential ID), ML-DSA-65 (32-byte `sha256(public_key)`).
 
 **Policies** are external contracts called after signature verification. Interface: `enforce`, `install`, `uninstall`. The system uses OZ `SimpleThresholdPolicy` for M-of-N multisig.
 

@@ -733,3 +733,258 @@ fn create_contract_rule_rejects_non_matching_signer() {
         let _ = smart_account::do_check_auth(&env, &payload_hash, &signatures, &auth_contexts);
     });
 }
+
+// ---------------------------------------------------------------------------
+// Admin-rule guard (#94): rule 0 can never be removed or given an expiry.
+// ---------------------------------------------------------------------------
+
+fn register_account_with_secondary_rule<'a>(env: &'a Env) -> (LatchSmartAccountClient<'a>, u32) {
+    env.mock_all_auths();
+    let signers = default_signers(env);
+    let policies = Map::new(env);
+    let (_account_id, client) = register_account(env, &signers, &policies);
+    let secondary = client.add_context_rule(
+        &ContextRuleType::CallContract(Address::generate(env)),
+        &String::from_str(env, "secondary"),
+        &None,
+        &signers,
+        &policies,
+    );
+    (client, secondary.id)
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4002)")] // AdminRuleNotRemovable
+fn remove_context_rule_rejects_admin_rule() {
+    let env = Env::default();
+    let (client, _secondary_id) = register_account_with_secondary_rule(&env);
+
+    client.remove_context_rule(&super::ADMIN_CONTEXT_RULE_ID);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4003)")] // AdminRuleNotExpirable
+fn update_context_rule_valid_until_rejects_expiry_on_admin_rule() {
+    let env = Env::default();
+    let (client, _secondary_id) = register_account_with_secondary_rule(&env);
+    let future = env.ledger().sequence() + 17_280;
+
+    client.update_context_rule_valid_until(&super::ADMIN_CONTEXT_RULE_ID, &Some(future));
+}
+
+#[test]
+fn update_context_rule_valid_until_clears_existing_admin_rule_expiry() {
+    // An account deployed from an earlier wasm may already carry an expiry on
+    // rule 0 when it upgrades. Clearing it must stay possible.
+    let env = Env::default();
+    env.mock_all_auths();
+    let signers = default_signers(&env);
+    let policies = Map::new(&env);
+    let (account_id, client) = register_account(&env, &signers, &policies);
+    let future = env.ledger().sequence() + 17_280;
+    env.as_contract(&account_id, || {
+        smart_account::update_context_rule_valid_until(
+            &env,
+            super::ADMIN_CONTEXT_RULE_ID,
+            Some(future),
+        );
+    });
+    assert_eq!(client.get_context_rule(&super::ADMIN_CONTEXT_RULE_ID).valid_until, Some(future));
+
+    let rule = client.update_context_rule_valid_until(&super::ADMIN_CONTEXT_RULE_ID, &None);
+
+    assert_eq!(rule.valid_until, None);
+    assert_eq!(client.get_context_rule(&super::ADMIN_CONTEXT_RULE_ID).valid_until, None);
+}
+
+#[test]
+fn remove_context_rule_still_removes_non_admin_rule() {
+    let env = Env::default();
+    let (client, secondary_id) = register_account_with_secondary_rule(&env);
+    assert_eq!(client.get_context_rules_count(), 2);
+
+    client.remove_context_rule(&secondary_id);
+
+    assert_eq!(client.get_context_rules_count(), 1);
+    assert_eq!(
+        client.get_context_rule(&super::ADMIN_CONTEXT_RULE_ID).context_type,
+        ContextRuleType::Default
+    );
+}
+
+#[test]
+fn update_context_rule_valid_until_still_sets_expiry_on_non_admin_rule() {
+    let env = Env::default();
+    let (client, secondary_id) = register_account_with_secondary_rule(&env);
+    let future = env.ledger().sequence() + 17_280;
+
+    let rule = client.update_context_rule_valid_until(&secondary_id, &Some(future));
+
+    assert_eq!(rule.valid_until, Some(future));
+}
+
+#[test]
+fn admin_rule_signers_remain_changeable() {
+    let env = Env::default();
+    let (client, _secondary_id) = register_account_with_secondary_rule(&env);
+    let new_signer = Signer::Delegated(Address::generate(&env));
+
+    client.add_signer(&super::ADMIN_CONTEXT_RULE_ID, &new_signer);
+
+    let rule = client.get_context_rule(&super::ADMIN_CONTEXT_RULE_ID);
+    assert!(rule.signers.contains(&new_signer));
+    assert_eq!(rule.signers.len(), 2);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn remove_context_rule_still_requires_self_auth() {
+    let env = Env::default();
+    let signers = default_signers(&env);
+    let policies = Map::new(&env);
+    let (account_id, client) = register_account(&env, &signers, &policies);
+    let secondary_id = env.as_contract(&account_id, || {
+        smart_account::add_context_rule(
+            &env,
+            &ContextRuleType::CallContract(Address::generate(&env)),
+            &String::from_str(&env, "secondary"),
+            None,
+            &signers,
+            &policies,
+        )
+        .id
+    });
+
+    client.remove_context_rule(&secondary_id);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn update_context_rule_valid_until_still_requires_self_auth() {
+    let env = Env::default();
+    let signers = default_signers(&env);
+    let policies = Map::new(&env);
+    let (_account_id, client) = register_account(&env, &signers, &policies);
+
+    client.update_context_rule_valid_until(&super::ADMIN_CONTEXT_RULE_ID, &None);
+}
+
+// ---------------------------------------------------------------------------
+// Multi-token spending-limit policy must require a signature. Regression for
+// the 2026-10-17 repro: a CallContract(token) rule whose only policy was the
+// multi-token policy authorized a transfer with an empty signer map.
+// ---------------------------------------------------------------------------
+
+mod multi_token_mocks {
+    use soroban_sdk::{contract, contractimpl, contracttype, Env, Val};
+
+    #[contracttype]
+    #[derive(Clone)]
+    pub struct PriceData {
+        pub price: i128,
+        pub timestamp: u64,
+    }
+
+    #[contract]
+    pub struct MockOracle;
+
+    #[contractimpl]
+    impl MockOracle {
+        pub fn decimals(_e: Env) -> u32 {
+            8
+        }
+
+        pub fn lastprice(e: Env, _asset: Val) -> Option<PriceData> {
+            Some(PriceData { price: 100_000_000, timestamp: e.ledger().timestamp() })
+        }
+    }
+
+    #[contract]
+    pub struct MockToken;
+
+    #[contractimpl]
+    impl MockToken {
+        pub fn decimals(_e: Env) -> u32 {
+            0
+        }
+    }
+}
+
+/// Account with a `CallContract(token)` rule bound to one session signer whose
+/// only policy is the multi-token spending-limit policy ($1,000 cap).
+fn setup_multi_token_rule(env: &Env) -> (Address, Address, u32, Vec<Signer>) {
+    use multi_token_spending_limit_policy::{
+        MultiTokenSpendingLimitAccountParams, MultiTokenSpendingLimitPolicy,
+    };
+
+    env.mock_all_auths();
+    env.ledger().set_sequence_number(1_000);
+    env.ledger().set_timestamp(1_000_000);
+
+    let (account_id, client) = register_account(env, &default_signers(env), &Map::new(env));
+    let token = env.register(multi_token_mocks::MockToken, ());
+    let oracle = env.register(multi_token_mocks::MockOracle, ());
+    let session_signers = vec![env, Signer::Delegated(Address::generate(env))];
+
+    let rule = client.add_context_rule(
+        &ContextRuleType::CallContract(token.clone()),
+        &String::from_str(env, "spend"),
+        &None,
+        &session_signers,
+        &Map::new(env),
+    );
+    let policy = env.register(MultiTokenSpendingLimitPolicy, ());
+    let params: Val = MultiTokenSpendingLimitAccountParams {
+        spending_limit_usd: 1_000,
+        period_ledgers: 100,
+        oracle_address: oracle,
+        allowed_tokens: vec![env, token.clone()],
+    }
+    .into_val(env);
+    client.add_policy(&rule.id, &policy, &params);
+
+    (account_id, token, rule.id, session_signers)
+}
+
+fn token_transfer_context(env: &Env, token: &Address, amount: i128) -> Context {
+    get_context(
+        token.clone(),
+        Symbol::new(env, "transfer"),
+        vec![
+            env,
+            Address::generate(env).into_val(env),
+            Address::generate(env).into_val(env),
+            amount.into_val(env),
+        ],
+    )
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #13)")] // multi-token NoAuthenticatedSigners
+fn multi_token_only_rule_rejects_unsigned_spend() {
+    let env = Env::default();
+    let (account_id, token, rule_id, _session_signers) = setup_multi_token_rule(&env);
+
+    let contexts = Vec::from_array(&env, [token_transfer_context(&env, &token, 999)]);
+    let empty = create_signatures(&env, &Vec::new(&env), vec![&env, rule_id]);
+    let payload_hash = env.crypto().sha256(&Bytes::from_array(&env, &[7u8; 32]));
+
+    env.as_contract(&account_id, || {
+        let _ = smart_account::do_check_auth(&env, &payload_hash, &empty, &contexts);
+    });
+}
+
+#[test]
+fn multi_token_only_rule_accepts_signed_spend() {
+    let env = Env::default();
+    let (account_id, token, rule_id, session_signers) = setup_multi_token_rule(&env);
+
+    let contexts = Vec::from_array(&env, [token_transfer_context(&env, &token, 999)]);
+    let signed = create_signatures(&env, &session_signers, vec![&env, rule_id]);
+    let payload_hash = env.crypto().sha256(&Bytes::from_array(&env, &[7u8; 32]));
+
+    env.as_contract(&account_id, || {
+        let result = smart_account::do_check_auth(&env, &payload_hash, &signed, &contexts);
+        assert!(result.is_ok());
+    });
+}
