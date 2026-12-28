@@ -387,8 +387,8 @@ impl Policy for MultiTokenSpendingLimitPolicy {
     ///   the target token.
     /// * [`Error::StaleOraclePrice`] - When the oracle's price is older than
     ///   `MAX_STALENESS_LEDGERS`.
-    /// * [`Error::AmountConversionOverflow`] - When `amount * price * USD_SCALE`
-    ///   overflows `i128` during micro-dollar conversion.
+    /// * [`Error::AmountConversionOverflow`] - When `amount * price *
+    ///   USD_SCALE` overflows `i128` during micro-dollar conversion.
     /// * [`Error::SpendingLimitExceeded`] - When adding this transfer would
     ///   exceed the rolling spending limit.
     /// * [`Error::HistoryCapacityExceeded`] - When the spending history has

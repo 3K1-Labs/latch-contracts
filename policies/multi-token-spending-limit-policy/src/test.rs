@@ -888,7 +888,8 @@ fn test_enforce_rejects_conversion_overflow() {
     let rule =
         install_policy(&e, &client, &smart_account, &oracle, vec![&e, token.clone()], 1_000, 100);
 
-    // `amount * price * USD_SCALE` overflows i128 — fail closed rather than saturate.
+    // `amount * price * USD_SCALE` overflows i128 — fail closed rather than
+    // saturate.
     let context = transfer_context(&e, &token, i128::MAX);
     client.enforce(&context, &rule.signers, &rule, &smart_account);
 }
