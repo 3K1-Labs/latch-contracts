@@ -150,8 +150,9 @@ flowchart LR
 
 F11 includes account `upgrade`, rule/signer management, and template deployment. Account
 management requires the account's own authorization; there is no Latch master account key.
-`deploy_contract` relies on the host's creation authorization context, not a second explicit
-self-authorization call. Template ownership comes from constructor arguments: permission to
+`deploy_contract` requires the account's own authorization via
+`e.current_contract_address().require_auth()`, so `__check_auth` sees a `CallContract(self)` /
+`Default` context. Template ownership comes from constructor arguments: permission to
 deploy a WASM hash must not be mistaken for validation of every constructor argument.
 
 | Data entity | Store / transport | Integrity or confidentiality requirement |

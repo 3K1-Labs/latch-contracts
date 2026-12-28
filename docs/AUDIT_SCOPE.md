@@ -140,11 +140,11 @@ planned as separate work; see Known risk 5.
 
 - **Factory** has no admin, no upgrade, no pause. Config is set once in the constructor and is
   immutable. The only privileged moment is the deployment transaction itself.
-- **Smart account** authorizes its own `upgrade()` and signer/policy management through its own
-  `__check_auth`; there is no external admin. `deploy_contract` relies on the host's
-  `CreateContract` auth context rather than an explicit self-`require_auth`. Rule 0 (the
-  constructor's `Default` rule) can never be removed or given an expiry; its signers and
-  policies can still be changed.
+- **Smart account** authorizes its own `upgrade()`, `deploy_contract`, and signer/policy
+  management through its own `__check_auth`; there is no external admin. `deploy_contract`
+  calls `e.current_contract_address().require_auth()` so `__check_auth` sees a
+  `CallContract(self)` / `Default` context. Rule 0 (the constructor's `Default` rule) can
+  never be removed or given an expiry; its signers and policies can still be changed.
 - **Verifiers and policies** are stateless (verifiers) or keyed per `(smart_account, rule_id)`
   (policies); none has an admin.
 - **`fee-forwarder`** is the one contract with live roles: `admin`, `manager`, and the
