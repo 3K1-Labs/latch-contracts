@@ -1,12 +1,20 @@
 //! Oracle-denominated multi-token spending limit policy for Latch smart
 //! accounts.
 //!
-//! Attach this policy to a `CallContract` context rule to cap, in USD terms,
-//! how much can be transferred across a set of allowed token contracts
-//! within a rolling ledger window. Each `transfer` call is priced through an
-//! oracle at enforcement time, so unlike a single-token spending limit, the
-//! cap is meaningful even when the account spends from several different
+//! Attach this policy to a dedicated `Default` context rule (`id > 0`) to
+//! cap, in USD terms, how much can be transferred across a set of allowed
+//! token contracts within a rolling ledger window. A `CallContract` rule
+//! binds authorization to one contract, so it cannot cover several tokens
+//! under one shared cap. Each `transfer` call is priced through an oracle
+//! at enforcement time, so unlike a single-token spending limit, the cap
+//! is meaningful even when the account spends from several different
 //! tokens.
+//!
+//! Admin rule ID `0` is also a `Default` rule. Installing this policy on
+//! that rule would make every admin action (`add_signer`, `upgrade`, …)
+//! go through `enforce`, which only accepts `transfer` of an allowed
+//! token and would brick account management. `install` therefore rejects
+//! rule ID `0`.
 //!
 //! # Units and decimal normalization
 //!
@@ -77,7 +85,8 @@ use oracle::{fetch_price, fetch_token_divisor, fetch_usd_divisor};
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum Error {
-    /// Only the `CallContract` context rule type is allowed.
+    /// Only a `Default` context rule is allowed. A `CallContract` rule
+    /// binds the policy to one token and cannot share a cap across tokens.
     InvalidContextRule = 1,
     /// `spending_limit_usd` was not positive, `period_ledgers` was zero, or
     /// `allowed_tokens` was empty.
@@ -115,7 +124,15 @@ pub enum Error {
     /// signed by at least one of the rule's signers; without this check a rule
     /// whose only policy is this one would authorize spends with no signature.
     NoAuthenticatedSigners = 13,
+    /// Installing on admin rule ID `0` is refused. That rule is the account's
+    /// `Default` admin lane; attaching this transfer-only policy to it would
+    /// brick `add_signer`, `upgrade`, and every other self-management call.
+    AdminContextRule = 14,
 }
+
+/// Id of the Latch smart account admin rule: the constructor's `Default`
+/// rule. This policy must never be installed on it.
+const ADMIN_CONTEXT_RULE_ID: u32 = 0;
 
 /// Installation parameters for the multi-token spending limit policy.
 #[contracttype]
@@ -246,8 +263,10 @@ pub struct MultiTokenSpendingLimitPolicy;
 impl Policy for MultiTokenSpendingLimitPolicy {
     type AccountParams = MultiTokenSpendingLimitAccountParams;
 
-    /// Installs the policy on a smart account. Only `CallContract` context
-    /// rules are allowed. Requires authorization from the smart account.
+    /// Installs the policy on a smart account. Only a dedicated `Default`
+    /// context rule (`id > 0`) is allowed, so one installation can cap
+    /// transfers of every token in `allowed_tokens`. Requires authorization
+    /// from the smart account.
     ///
     /// Queries the oracle's `decimals()` and every allowed token's
     /// `decimals()` once, so a misconfigured oracle or a non-token address in
@@ -257,7 +276,9 @@ impl Policy for MultiTokenSpendingLimitPolicy {
     /// # Errors
     ///
     /// * [`Error::InvalidContextRule`] - When the context rule type is not
-    ///   `CallContract`.
+    ///   `Default`.
+    /// * [`Error::AdminContextRule`] - When `context_rule.id` is `0`, the
+    ///   account's admin `Default` rule.
     /// * [`Error::InvalidInstallParams`] - When `spending_limit_usd` is not
     ///   positive, `period_ledgers` is zero, or `allowed_tokens` is empty.
     /// * [`Error::AlreadyInstalled`] - When the policy was already installed
@@ -274,8 +295,11 @@ impl Policy for MultiTokenSpendingLimitPolicy {
     ) {
         smart_account.require_auth();
 
-        if !matches!(context_rule.context_type, ContextRuleType::CallContract(_)) {
+        if !matches!(context_rule.context_type, ContextRuleType::Default) {
             panic_with_error!(e, Error::InvalidContextRule)
+        }
+        if context_rule.id == ADMIN_CONTEXT_RULE_ID {
+            panic_with_error!(e, Error::AdminContextRule)
         }
 
         if install_params.spending_limit_usd <= 0

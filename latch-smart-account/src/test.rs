@@ -891,8 +891,9 @@ fn update_context_rule_valid_until_still_requires_self_auth() {
 
 // ---------------------------------------------------------------------------
 // Multi-token spending-limit policy must require a signature. Regression for
-// the 2026-10-17 repro: a CallContract(token) rule whose only policy was the
-// multi-token policy authorized a transfer with an empty signer map.
+// the 2026-10-17 repro: a rule whose only policy was the multi-token policy
+// authorized a transfer with an empty signer map. The policy installs on a
+// dedicated Default rule (id > 0) so one cap can cover several tokens.
 // ---------------------------------------------------------------------------
 
 mod multi_token_mocks {
@@ -930,8 +931,9 @@ mod multi_token_mocks {
     }
 }
 
-/// Account with a `CallContract(token)` rule bound to one session signer whose
-/// only policy is the multi-token spending-limit policy ($1,000 cap).
+/// Account with a dedicated `Default` rule (id > 0) bound to one session
+/// signer whose only policy is the multi-token spending-limit policy
+/// ($1,000 cap).
 fn setup_multi_token_rule(env: &Env) -> (Address, Address, u32, Vec<Signer>) {
     use multi_token_spending_limit_policy::{
         MultiTokenSpendingLimitAccountParams, MultiTokenSpendingLimitPolicy,
@@ -947,7 +949,7 @@ fn setup_multi_token_rule(env: &Env) -> (Address, Address, u32, Vec<Signer>) {
     let session_signers = vec![env, Signer::Delegated(Address::generate(env))];
 
     let rule = client.add_context_rule(
-        &ContextRuleType::CallContract(token.clone()),
+        &ContextRuleType::Default,
         &String::from_str(env, "spend"),
         &None,
         &session_signers,
