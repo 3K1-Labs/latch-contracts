@@ -19,12 +19,17 @@
 //! # Units and decimal normalization
 //!
 //! `spending_limit_usd` and the tracked totals in [`PolicyData`] are in
-//! **whole US dollars** (integer; sub-dollar transfers truncate toward zero).
+//! **micro-dollars**: [`USD_SCALE`] (`1_000_000`) units per US dollar, so
+//! `$1.00` is `1_000_000` and `$0.99` is `990_000`. Amounts smaller than
+//! `$0.000001` truncate toward zero. Existing installations that stored
+//! whole-dollar totals must be uninstalled and reinstalled; the stored
+//! integers are not comparable across this unit change.
+//!
 //! A raw `transfer` amount arrives in the token's own smallest unit, so the
-//! USD value of a transfer is
+//! micro-dollar value of a transfer is
 //!
 //! ```text
-//! amount_usd = amount * price / 10^oracle_decimals / 10^token_decimals
+//! amount_usd = amount * price * USD_SCALE / 10^oracle_decimals / 10^token_decimals
 //! ```
 //!
 //! Both `10^oracle_decimals` (from the oracle's `decimals()`) and each token's
@@ -32,7 +37,8 @@
 //! install time and cached. Without the per-token divisor a 7-decimal token
 //! would be mispriced by 10^7 against the cap; every allowed token is
 //! normalized to a whole-token count before pricing, so tokens with different
-//! decimals share one cap correctly.
+//! decimals share one cap correctly. Arithmetic is `checked_*` and fails
+//! closed on overflow.
 //!
 //! # Oracle interface
 //!
@@ -116,9 +122,10 @@ pub enum Error {
     /// SEP-41 token, or it reported a `decimals` value too large to build a
     /// base-10 divisor from.
     InvalidTokenResponse = 11,
-    /// Converting a raw transfer amount to USD overflowed `i128`
-    /// (`amount * price` before scaling down). Fails closed rather than
-    /// wrapping or saturating to a value that could misstate the spend.
+    /// Converting a raw transfer amount to micro-dollars overflowed `i128`
+    /// (`amount * price * USD_SCALE` before scaling down). Fails closed
+    /// rather than wrapping or saturating to a value that could misstate
+    /// the spend.
     AmountConversionOverflow = 12,
     /// `enforce` was called with no authenticated signers. Every spend must be
     /// signed by at least one of the rule's signers; without this check a rule
@@ -134,13 +141,19 @@ pub enum Error {
 /// rule. This policy must never be installed on it.
 const ADMIN_CONTEXT_RULE_ID: u32 = 0;
 
+/// Micro-dollars per US dollar. `$1.00` is `1_000_000` accounting units.
+/// Six decimal places keep dust below `$0.000001` and fit cleanly in
+/// `i128` after multiplying a transfer amount by an oracle price.
+pub const USD_SCALE: i128 = 1_000_000;
+
 /// Installation parameters for the multi-token spending limit policy.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MultiTokenSpendingLimitAccountParams {
     /// The maximum amount that can be spent across `allowed_tokens` within
-    /// `period_ledgers`, in **whole US dollars** (integer). Transfers worth
-    /// less than $1 truncate toward zero for accounting purposes.
+    /// `period_ledgers`, in **micro-dollars** ([`USD_SCALE`] units per US
+    /// dollar). `$100` is `100_000_000`. Amounts smaller than `$0.000001`
+    /// truncate toward zero for accounting purposes.
     pub spending_limit_usd: i128,
     /// The rolling window size, in ledgers, over which the limit applies.
     pub period_ledgers: u32,
@@ -155,6 +168,7 @@ pub struct MultiTokenSpendingLimitAccountParams {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpendingEntry {
+    /// Transfer value in micro-dollars ([`USD_SCALE`] units per US dollar).
     pub amount_usd: i128,
     pub ledger: u32,
 }
@@ -164,7 +178,8 @@ pub struct SpendingEntry {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PolicyData {
-    /// The rolling-window cap, in whole US dollars.
+    /// The rolling-window cap, in micro-dollars ([`USD_SCALE`] units per
+    /// US dollar).
     pub spending_limit_usd: i128,
     pub period_ledgers: u32,
     pub oracle_address: Address,
@@ -179,6 +194,7 @@ pub struct PolicyData {
     /// before pricing.
     pub token_divisors: Vec<i128>,
     pub spending_history: Vec<SpendingEntry>,
+    /// Sum of live `spending_history` entries, in micro-dollars.
     pub cached_total_spent_usd: i128,
 }
 
@@ -371,8 +387,8 @@ impl Policy for MultiTokenSpendingLimitPolicy {
     ///   the target token.
     /// * [`Error::StaleOraclePrice`] - When the oracle's price is older than
     ///   `MAX_STALENESS_LEDGERS`.
-    /// * [`Error::AmountConversionOverflow`] - When `amount * price` overflows
-    ///   `i128` during USD conversion.
+    /// * [`Error::AmountConversionOverflow`] - When `amount * price * USD_SCALE`
+    ///   overflows `i128` during micro-dollar conversion.
     /// * [`Error::SpendingLimitExceeded`] - When adding this transfer would
     ///   exceed the rolling spending limit.
     /// * [`Error::HistoryCapacityExceeded`] - When the spending history has
@@ -437,13 +453,16 @@ impl Policy for MultiTokenSpendingLimitPolicy {
             panic_with_error!(e, Error::StaleOraclePrice)
         }
 
-        // `amount` is in the token's smallest unit. Normalize to a whole-token
-        // count (`/ token_divisor`) and drop the oracle's price precision
-        // (`/ usd_divisor`) to land in whole USD. `checked_*` so a huge
-        // `amount * price` fails closed instead of saturating to a valuation
-        // that no longer reflects the transfer.
+        // `amount` is in the token's smallest unit. Price it in micro-dollars:
+        // `amount * price * USD_SCALE / usd_divisor / token_divisor`.
+        // Sequential `checked_div` matches one division by the product for
+        // non-negative integers, and avoids overflowing
+        // `usd_divisor * token_divisor` when both have many decimals.
+        // `checked_*` so a huge product fails closed instead of saturating
+        // to a valuation that no longer reflects the transfer.
         let amount_usd = amount
             .checked_mul(price_data.price)
+            .and_then(|v| v.checked_mul(USD_SCALE))
             .and_then(|v| v.checked_div(data.usd_divisor))
             .and_then(|v| v.checked_div(token_divisor))
             .unwrap_or_else(|| panic_with_error!(e, Error::AmountConversionOverflow));

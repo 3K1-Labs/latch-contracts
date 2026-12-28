@@ -957,7 +957,7 @@ fn setup_multi_token_rule(env: &Env) -> (Address, Address, u32, Vec<Signer>) {
     );
     let policy = env.register(MultiTokenSpendingLimitPolicy, ());
     let params: Val = MultiTokenSpendingLimitAccountParams {
-        spending_limit_usd: 1_000,
+        spending_limit_usd: 1_000 * 1_000_000,
         period_ledgers: 100,
         oracle_address: oracle,
         allowed_tokens: vec![env, token.clone()],
