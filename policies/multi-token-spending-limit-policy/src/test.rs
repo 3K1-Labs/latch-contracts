@@ -12,11 +12,16 @@ use stellar_accounts::smart_account::{ContextRule, ContextRuleType, Signer};
 use crate::{
     oracle::{Asset, PriceData},
     Error, MultiTokenSpendingLimitAccountParams, MultiTokenSpendingLimitPolicy,
-    MultiTokenSpendingLimitPolicyClient, LEDGER_CLOSE_TIME_SECS, MAX_STALENESS_LEDGERS,
+    MultiTokenSpendingLimitPolicyClient, LEDGER_CLOSE_TIME_SECS, MAX_STALENESS_LEDGERS, USD_SCALE,
 };
 
 /// $1.00 at the mock oracle's default 8-decimal fixed-point convention.
 const ONE_USD: i128 = 100_000_000;
+
+/// Convert a whole-dollar figure into the policy's micro-dollar units.
+fn usd(dollars: i128) -> i128 {
+    dollars * USD_SCALE
+}
 
 // ################## MOCK ORACLE ##################
 
@@ -76,14 +81,18 @@ fn setup_token(e: &Env, decimals: u32) -> Address {
 
 // ################## HELPERS ##################
 
-fn create_context_rule(e: &Env, call_target: Address) -> ContextRule {
+fn create_context_rule(e: &Env) -> ContextRule {
+    create_context_rule_with_id(e, 1)
+}
+
+fn create_context_rule_with_id(e: &Env, id: u32) -> ContextRule {
     let signer = Address::generate(e);
     let mut signers = Vec::new(e);
     signers.push_back(Signer::Delegated(signer));
 
     ContextRule {
-        id: 1,
-        context_type: ContextRuleType::CallContract(call_target),
+        id,
+        context_type: ContextRuleType::Default,
         name: String::from_str(e, "multi-token-spending-limit"),
         signers,
         signer_ids: Vec::new(e),
@@ -143,10 +152,10 @@ fn install_policy(
     spending_limit_usd: i128,
     period_ledgers: u32,
 ) -> ContextRule {
-    let rule = create_context_rule(e, allowed_tokens.get(0).unwrap());
+    let rule = create_context_rule(e);
     client.install(
         &MultiTokenSpendingLimitAccountParams {
-            spending_limit_usd,
+            spending_limit_usd: usd(spending_limit_usd),
             period_ledgers,
             oracle_address: oracle.clone(),
             allowed_tokens,
@@ -169,7 +178,7 @@ fn test_install_and_get_policy_data() {
     let rule = install_policy(&e, &client, &smart_account, &oracle, tokens.clone(), 1_000, 100);
 
     let data = client.get_policy_data(&rule.id, &smart_account);
-    assert_eq!(data.spending_limit_usd, 1_000);
+    assert_eq!(data.spending_limit_usd, usd(1_000));
     assert_eq!(data.period_ledgers, 100);
     assert_eq!(data.oracle_address, oracle);
     assert_eq!(data.allowed_tokens, tokens);
@@ -193,18 +202,53 @@ fn test_install_caches_non_standard_oracle_decimals() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #1)")] // InvalidContextRule
-fn test_install_rejects_non_call_contract() {
+fn test_install_accepts_dedicated_default_rule() {
     let (e, smart_account, client) = setup_env();
     let oracle = setup_oracle(&e, ONE_USD);
     let token = setup_token(&e, 0);
 
-    let mut rule = create_context_rule(&e, token.clone());
-    rule.context_type = ContextRuleType::Default;
+    let rule = install_policy(&e, &client, &smart_account, &oracle, vec![&e, token], 1_000, 100);
+
+    assert_eq!(rule.context_type, ContextRuleType::Default);
+    assert_eq!(rule.id, 1);
+    let data = client.get_policy_data(&rule.id, &smart_account);
+    assert_eq!(data.spending_limit_usd, usd(1_000));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #1)")] // InvalidContextRule
+fn test_install_rejects_call_contract_rule() {
+    let (e, smart_account, client) = setup_env();
+    let oracle = setup_oracle(&e, ONE_USD);
+    let token = setup_token(&e, 0);
+
+    let mut rule = create_context_rule(&e);
+    rule.context_type = ContextRuleType::CallContract(token.clone());
 
     client.install(
         &MultiTokenSpendingLimitAccountParams {
-            spending_limit_usd: 1_000,
+            spending_limit_usd: usd(1_000),
+            period_ledgers: 100,
+            oracle_address: oracle,
+            allowed_tokens: vec![&e, token],
+        },
+        &rule,
+        &smart_account,
+    );
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #14)")] // AdminContextRule
+fn test_install_rejects_admin_default_rule_id_zero() {
+    let (e, smart_account, client) = setup_env();
+    let oracle = setup_oracle(&e, ONE_USD);
+    let token = setup_token(&e, 0);
+
+    let rule = create_context_rule_with_id(&e, 0);
+
+    client.install(
+        &MultiTokenSpendingLimitAccountParams {
+            spending_limit_usd: usd(1_000),
             period_ledgers: 100,
             oracle_address: oracle,
             allowed_tokens: vec![&e, token],
@@ -239,11 +283,11 @@ fn test_install_rejects_zero_period() {
 fn test_install_rejects_empty_allowed_tokens() {
     let (e, smart_account, client) = setup_env();
     let oracle = setup_oracle(&e, ONE_USD);
-    let rule = create_context_rule(&e, Address::generate(&e));
+    let rule = create_context_rule(&e);
 
     client.install(
         &MultiTokenSpendingLimitAccountParams {
-            spending_limit_usd: 1_000,
+            spending_limit_usd: usd(1_000),
             period_ledgers: 100,
             oracle_address: oracle,
             allowed_tokens: Vec::new(&e),
@@ -264,7 +308,7 @@ fn test_install_rejects_double_install() {
     let rule = install_policy(&e, &client, &smart_account, &oracle, tokens.clone(), 1_000, 100);
     client.install(
         &MultiTokenSpendingLimitAccountParams {
-            spending_limit_usd: 1_000,
+            spending_limit_usd: usd(1_000),
             period_ledgers: 100,
             oracle_address: oracle,
             allowed_tokens: tokens,
@@ -305,7 +349,7 @@ fn test_uninstall_clears_state() {
 #[should_panic(expected = "Error(Contract, #4)")] // NotInstalled
 fn test_uninstall_rejects_not_installed() {
     let (e, smart_account, client) = setup_env();
-    let rule = create_context_rule(&e, Address::generate(&e));
+    let rule = create_context_rule(&e);
 
     client.uninstall(&rule, &smart_account);
 }
@@ -325,7 +369,7 @@ fn test_enforce_accepts_within_limit() {
     client.enforce(&context, &rule.signers, &rule, &smart_account);
 
     let data = client.get_policy_data(&rule.id, &smart_account);
-    assert_eq!(data.cached_total_spent_usd, 500);
+    assert_eq!(data.cached_total_spent_usd, usd(500));
     assert_eq!(data.spending_history.len(), 1);
 }
 
@@ -346,7 +390,7 @@ fn test_enforce_converts_using_non_standard_oracle_decimals() {
     let data = client.get_policy_data(&rule.id, &smart_account);
     // Same result as the 8-decimal case: 500 tokens at $1.00 == $500,
     // regardless of the oracle's own precision.
-    assert_eq!(data.cached_total_spent_usd, 500);
+    assert_eq!(data.cached_total_spent_usd, usd(500));
 }
 
 #[test]
@@ -558,7 +602,65 @@ fn test_enforce_tracks_spend_across_multiple_tokens() {
     client.enforce(&transfer_context(&e, &token_b, 300), &rule.signers, &rule, &smart_account);
 
     let data = client.get_policy_data(&rule.id, &smart_account);
-    assert_eq!(data.cached_total_spent_usd, 900);
+    assert_eq!(data.cached_total_spent_usd, usd(900));
+}
+
+#[test]
+fn test_enforce_default_rule_shares_limit_across_allowed_tokens() {
+    let (e, smart_account, client) = setup_env();
+    let oracle = setup_oracle(&e, ONE_USD);
+    let token_a = setup_token(&e, 0);
+    let token_b = setup_token(&e, 0);
+
+    // Dedicated Default rule (id > 0): one shared USD cap across tokens.
+    let rule = install_policy(
+        &e,
+        &client,
+        &smart_account,
+        &oracle,
+        vec![&e, token_a.clone(), token_b.clone()],
+        1_000,
+        100,
+    );
+    assert_eq!(rule.context_type, ContextRuleType::Default);
+    assert!(rule.id > 0);
+
+    client.enforce(&transfer_context(&e, &token_a, 400), &rule.signers, &rule, &smart_account);
+    client.enforce(&transfer_context(&e, &token_b, 400), &rule.signers, &rule, &smart_account);
+
+    let data = client.get_policy_data(&rule.id, &smart_account);
+    assert_eq!(data.cached_total_spent_usd, usd(800));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5)")] // TokenNotAllowed
+fn test_enforce_default_rule_rejects_non_allowed_token() {
+    let (e, smart_account, client) = setup_env();
+    let oracle = setup_oracle(&e, ONE_USD);
+    let allowed = setup_token(&e, 0);
+    let other = setup_token(&e, 0);
+
+    let rule = install_policy(&e, &client, &smart_account, &oracle, vec![&e, allowed], 1_000, 100);
+
+    client.enforce(&transfer_context(&e, &other, 100), &rule.signers, &rule, &smart_account);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #6)")] // InvalidTransferArgs
+fn test_enforce_default_rule_rejects_non_transfer_function() {
+    let (e, smart_account, client) = setup_env();
+    let oracle = setup_oracle(&e, ONE_USD);
+    let token = setup_token(&e, 0);
+
+    let rule =
+        install_policy(&e, &client, &smart_account, &oracle, vec![&e, token.clone()], 1_000, 100);
+
+    let context = Context::Contract(ContractContext {
+        contract: token,
+        fn_name: Symbol::new(&e, "approve"),
+        args: vec![&e],
+    });
+    client.enforce(&context, &rule.signers, &rule, &smart_account);
 }
 
 #[test]
@@ -618,7 +720,7 @@ fn test_enforce_allows_spend_again_after_window_expires() {
     client.enforce(&transfer_context(&e, &token, 900), &rule.signers, &rule, &smart_account);
 
     let data = client.get_policy_data(&rule.id, &smart_account);
-    assert_eq!(data.cached_total_spent_usd, 900);
+    assert_eq!(data.cached_total_spent_usd, usd(900));
     assert_eq!(data.spending_history.len(), 1);
 }
 
@@ -672,7 +774,7 @@ fn test_enforce_normalizes_token_decimals() {
     client.enforce(&context, &rule.signers, &rule, &smart_account);
 
     let data = client.get_policy_data(&rule.id, &smart_account);
-    assert_eq!(data.cached_total_spent_usd, 500);
+    assert_eq!(data.cached_total_spent_usd, usd(500));
 }
 
 #[test]
@@ -722,11 +824,11 @@ fn test_enforce_tracks_mixed_decimal_tokens_against_one_cap() {
     );
 
     let data = client.get_policy_data(&rule.id, &smart_account);
-    assert_eq!(data.cached_total_spent_usd, 900);
+    assert_eq!(data.cached_total_spent_usd, usd(900));
 }
 
 #[test]
-fn test_enforce_sub_dollar_transfer_truncates_to_zero() {
+fn test_enforce_counts_ninety_nine_cent_transfer() {
     let (e, smart_account, client) = setup_env();
     let oracle = setup_oracle(&e, ONE_USD);
     let token = setup_token(&e, 7);
@@ -734,9 +836,42 @@ fn test_enforce_sub_dollar_transfer_truncates_to_zero() {
     let rule =
         install_policy(&e, &client, &smart_account, &oracle, vec![&e, token.clone()], 1_000, 100);
 
-    // 9_999_999 base units = $0.9999999. Whole-dollar accounting truncates it
-    // to $0; a sub-dollar transfer consumes none of the cap by design.
-    let context = transfer_context(&e, &token, 9_999_999);
+    // 9_900_000 base units of a 7-decimal $1 token = $0.99 = 990_000 micro-dollars.
+    let context = transfer_context(&e, &token, 9_900_000);
+    client.enforce(&context, &rule.signers, &rule, &smart_account);
+
+    let data = client.get_policy_data(&rule.id, &smart_account);
+    assert_eq!(data.cached_total_spent_usd, 990_000);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #8)")] // SpendingLimitExceeded
+fn test_enforce_repeated_ninety_nine_cent_transfers_cannot_bypass_limit() {
+    let (e, smart_account, client) = setup_env();
+    let oracle = setup_oracle(&e, ONE_USD);
+    let token = setup_token(&e, 7);
+
+    // $1.00 cap. Two $0.99 transfers are $1.98 and must not slip through as $0.
+    let rule =
+        install_policy(&e, &client, &smart_account, &oracle, vec![&e, token.clone()], 1, 100);
+
+    client.enforce(&transfer_context(&e, &token, 9_900_000), &rule.signers, &rule, &smart_account);
+    client.enforce(&transfer_context(&e, &token, 9_900_000), &rule.signers, &rule, &smart_account);
+}
+
+#[test]
+fn test_enforce_sub_micro_dollar_dust_truncates_to_zero() {
+    let (e, smart_account, client) = setup_env();
+    let oracle = setup_oracle(&e, ONE_USD);
+    let token = setup_token(&e, 7);
+
+    let rule =
+        install_policy(&e, &client, &smart_account, &oracle, vec![&e, token.clone()], 1_000, 100);
+
+    // Smallest 7-decimal unit at $1.00 is $0.0000001, below one micro-dollar,
+    // so it truncates to 0. Dust cannot accumulate into a counted spend
+    // larger than the truncated remainder of a real transfer.
+    let context = transfer_context(&e, &token, 1);
     client.enforce(&context, &rule.signers, &rule, &smart_account);
 
     let data = client.get_policy_data(&rule.id, &smart_account);
@@ -753,7 +888,8 @@ fn test_enforce_rejects_conversion_overflow() {
     let rule =
         install_policy(&e, &client, &smart_account, &oracle, vec![&e, token.clone()], 1_000, 100);
 
-    // `amount * price` overflows i128 — fail closed rather than saturate.
+    // `amount * price * USD_SCALE` overflows i128 — fail closed rather than
+    // saturate.
     let context = transfer_context(&e, &token, i128::MAX);
     client.enforce(&context, &rule.signers, &rule, &smart_account);
 }

@@ -614,3 +614,206 @@ fn constructor_grants_admin_manager_and_executor_roles() {
     assert!(s.fee_forwarder.has_role(&s.relayer, &Symbol::new(&e, "executor")).is_some());
     assert_eq!(s.fee_forwarder.get_admin(), Some(s.admin.clone()));
 }
+
+// ── forward: cannot sweep or approve the forwarder's own tokens ─────────────
+
+fn collect_fee_via_greet(s: &Setup, e: &Env) {
+    let fn_name = Symbol::new(e, "greet");
+    let fn_args: Vec<Val> = vec![e];
+    let current_ledger = e.ledger().sequence();
+    s.fee_forwarder.forward(
+        &s.token.address,
+        &s.fee_amount,
+        &s.max_fee_amount,
+        &current_ledger,
+        &s.target.address,
+        &fn_name,
+        &fn_args,
+        &s.user,
+        &s.relayer,
+    );
+}
+
+#[test]
+fn forward_allows_user_initiated_token_transfer() {
+    let e = Env::default();
+    e.mock_all_auths();
+    let s = setup(&e);
+
+    let recipient = Address::generate(&e);
+    let amount = 1_000i128;
+    let fn_name = Symbol::new(&e, "transfer");
+    let fn_args: Vec<Val> =
+        vec![&e, s.user.clone().into_val(&e), recipient.clone().into_val(&e), amount.into_val(&e)];
+    let current_ledger = e.ledger().sequence();
+    let user_before = s.token.balance(&s.user);
+
+    s.fee_forwarder.forward(
+        &s.token.address,
+        &s.fee_amount,
+        &s.max_fee_amount,
+        &current_ledger,
+        &s.token.address,
+        &fn_name,
+        &fn_args,
+        &s.user,
+        &s.relayer,
+    );
+
+    assert_eq!(s.token.balance(&recipient), amount);
+    assert_eq!(s.token.balance(&s.user), user_before - s.fee_amount - amount);
+    assert_eq!(s.token.balance(&s.fee_forwarder.address), s.fee_amount);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #1)")] // TargetIsForwarder
+fn forward_rejects_target_equal_to_forwarder() {
+    let e = Env::default();
+    e.mock_all_auths();
+    let s = setup(&e);
+
+    let fn_name = Symbol::new(&e, "sweep_tokens");
+    let fn_args: Vec<Val> = vec![&e];
+    let current_ledger = e.ledger().sequence();
+
+    s.fee_forwarder.forward(
+        &s.token.address,
+        &s.fee_amount,
+        &s.max_fee_amount,
+        &current_ledger,
+        &s.fee_forwarder.address,
+        &fn_name,
+        &fn_args,
+        &s.user,
+        &s.relayer,
+    );
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #2)")] // UnsafeFeeTokenCall
+fn forward_rejects_transfer_from_forwarder() {
+    let e = Env::default();
+    e.mock_all_auths();
+    let s = setup(&e);
+    collect_fee_via_greet(&s, &e);
+
+    let attacker = Address::generate(&e);
+    let fn_name = Symbol::new(&e, "transfer");
+    let fn_args: Vec<Val> = vec![
+        &e,
+        s.fee_forwarder.address.clone().into_val(&e),
+        attacker.into_val(&e),
+        s.fee_amount.into_val(&e),
+    ];
+    let current_ledger = e.ledger().sequence();
+
+    s.fee_forwarder.forward(
+        &s.token.address,
+        &s.fee_amount,
+        &s.max_fee_amount,
+        &current_ledger,
+        &s.token.address,
+        &fn_name,
+        &fn_args,
+        &s.user,
+        &s.relayer,
+    );
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #2)")] // UnsafeFeeTokenCall
+fn forward_rejects_approve_from_forwarder() {
+    let e = Env::default();
+    e.mock_all_auths();
+    let s = setup(&e);
+    collect_fee_via_greet(&s, &e);
+
+    let attacker = Address::generate(&e);
+    let current_ledger = e.ledger().sequence();
+    let fn_name = Symbol::new(&e, "approve");
+    let fn_args: Vec<Val> = vec![
+        &e,
+        s.fee_forwarder.address.clone().into_val(&e),
+        attacker.into_val(&e),
+        s.fee_amount.into_val(&e),
+        current_ledger.into_val(&e),
+    ];
+
+    s.fee_forwarder.forward(
+        &s.token.address,
+        &s.fee_amount,
+        &s.max_fee_amount,
+        &current_ledger,
+        &s.token.address,
+        &fn_name,
+        &fn_args,
+        &s.user,
+        &s.relayer,
+    );
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #2)")] // UnsafeFeeTokenCall
+fn forward_rejects_burn_from_forwarder() {
+    let e = Env::default();
+    e.mock_all_auths();
+    let s = setup(&e);
+    collect_fee_via_greet(&s, &e);
+
+    let fn_name = Symbol::new(&e, "burn");
+    let fn_args: Vec<Val> =
+        vec![&e, s.fee_forwarder.address.clone().into_val(&e), s.fee_amount.into_val(&e)];
+    let current_ledger = e.ledger().sequence();
+
+    s.fee_forwarder.forward(
+        &s.token.address,
+        &s.fee_amount,
+        &s.max_fee_amount,
+        &current_ledger,
+        &s.token.address,
+        &fn_name,
+        &fn_args,
+        &s.user,
+        &s.relayer,
+    );
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #2)")] // UnsafeFeeTokenCall
+fn forward_rejects_sweep_after_fee_token_disabled() {
+    let e = Env::default();
+    e.mock_all_auths();
+    let s = setup(&e);
+
+    let other_token_id = e.register(MockToken, (s.user.clone(),));
+    s.fee_forwarder.enable_fee_token(&s.token.address, &s.manager);
+    // Keep the allowlist enabled after disabling `s.token`.
+    s.fee_forwarder.enable_fee_token(&other_token_id, &s.manager);
+    collect_fee_via_greet(&s, &e);
+    s.fee_forwarder.disable_fee_token(&s.token.address, &s.manager);
+
+    let attacker = Address::generate(&e);
+    let fn_name = Symbol::new(&e, "transfer");
+    let fn_args: Vec<Val> = vec![
+        &e,
+        s.fee_forwarder.address.clone().into_val(&e),
+        attacker.into_val(&e),
+        s.fee_amount.into_val(&e),
+    ];
+    let current_ledger = e.ledger().sequence();
+
+    // Pay the fee in the still-allowed token so `forward` reaches the
+    // target guard. The disabled token remains protected because it was
+    // ever-enabled.
+    s.fee_forwarder.forward(
+        &other_token_id,
+        &s.fee_amount,
+        &s.max_fee_amount,
+        &current_ledger,
+        &s.token.address,
+        &fn_name,
+        &fn_args,
+        &s.user,
+        &s.relayer,
+    );
+}

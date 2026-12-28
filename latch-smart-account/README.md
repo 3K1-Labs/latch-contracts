@@ -11,7 +11,7 @@ Built on [OpenZeppelin Stellar Contracts](https://github.com/OpenZeppelin/stella
 <img width="2383" height="2560" alt="smartaccount" src="https://github.com/user-attachments/assets/73b919ce-7137-4c2e-b03e-4fc45d50f999" />
 
 
-The contract implements four OpenZeppelin interfaces: `CustomAccountInterface` (`__check_auth`), `SmartAccount` (context rule CRUD), `ExecutionEntryPoint` (`execute`), and `Upgradeable` (`upgrade`). The Latch layer adds constructor setup, `batch_add_signer`, and `upgrade`.
+The contract implements four OpenZeppelin interfaces: `CustomAccountInterface` (`__check_auth`), `SmartAccount` (context rule CRUD), `ExecutionEntryPoint` (`execute`), and `Upgradeable` (`upgrade`). The Latch layer adds constructor setup, `batch_add_signer`, `deploy_contract`, and `upgrade`.
 
 ---
 
@@ -26,6 +26,11 @@ Creates a single `Default` context rule named `"default"` with the provided sign
 **`batch_add_signer`** — adds multiple signers to an existing rule in one call. Requires self-auth.
 ```rust
 fn batch_add_signer(env: &Env, context_rule_id: u32, signers: Vec<Signer>)
+```
+
+**`deploy_contract`** — deploys a satellite contract owned by this account. Requires self-auth — gated by `e.current_contract_address().require_auth()`, so `__check_auth` sees a `CallContract(self)` / `Default` context.
+```rust
+fn deploy_contract(env: &Env, wasm_hash: BytesN<32>, salt: BytesN<32>, constructor_args: Vec<Val>) -> Address
 ```
 
 **`upgrade`** — replaces the account's own WASM in place, preserving storage. Requires self-auth — gated by `e.current_contract_address().require_auth()`, the same as every other mutation here. No external admin involved. See [`UPGRADE_PATH.md`](../docs/UPGRADE_PATH.md) for the full reasoning.

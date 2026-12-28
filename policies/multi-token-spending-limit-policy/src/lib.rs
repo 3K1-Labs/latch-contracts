@@ -1,22 +1,35 @@
 //! Oracle-denominated multi-token spending limit policy for Latch smart
 //! accounts.
 //!
-//! Attach this policy to a `CallContract` context rule to cap, in USD terms,
-//! how much can be transferred across a set of allowed token contracts
-//! within a rolling ledger window. Each `transfer` call is priced through an
-//! oracle at enforcement time, so unlike a single-token spending limit, the
-//! cap is meaningful even when the account spends from several different
+//! Attach this policy to a dedicated `Default` context rule (`id > 0`) to
+//! cap, in USD terms, how much can be transferred across a set of allowed
+//! token contracts within a rolling ledger window. A `CallContract` rule
+//! binds authorization to one contract, so it cannot cover several tokens
+//! under one shared cap. Each `transfer` call is priced through an oracle
+//! at enforcement time, so unlike a single-token spending limit, the cap
+//! is meaningful even when the account spends from several different
 //! tokens.
+//!
+//! Admin rule ID `0` is also a `Default` rule. Installing this policy on
+//! that rule would make every admin action (`add_signer`, `upgrade`, …)
+//! go through `enforce`, which only accepts `transfer` of an allowed
+//! token and would brick account management. `install` therefore rejects
+//! rule ID `0`.
 //!
 //! # Units and decimal normalization
 //!
 //! `spending_limit_usd` and the tracked totals in [`PolicyData`] are in
-//! **whole US dollars** (integer; sub-dollar transfers truncate toward zero).
+//! **micro-dollars**: [`USD_SCALE`] (`1_000_000`) units per US dollar, so
+//! `$1.00` is `1_000_000` and `$0.99` is `990_000`. Amounts smaller than
+//! `$0.000001` truncate toward zero. Existing installations that stored
+//! whole-dollar totals must be uninstalled and reinstalled; the stored
+//! integers are not comparable across this unit change.
+//!
 //! A raw `transfer` amount arrives in the token's own smallest unit, so the
-//! USD value of a transfer is
+//! micro-dollar value of a transfer is
 //!
 //! ```text
-//! amount_usd = amount * price / 10^oracle_decimals / 10^token_decimals
+//! amount_usd = amount * price * USD_SCALE / 10^oracle_decimals / 10^token_decimals
 //! ```
 //!
 //! Both `10^oracle_decimals` (from the oracle's `decimals()`) and each token's
@@ -24,7 +37,8 @@
 //! install time and cached. Without the per-token divisor a 7-decimal token
 //! would be mispriced by 10^7 against the cap; every allowed token is
 //! normalized to a whole-token count before pricing, so tokens with different
-//! decimals share one cap correctly.
+//! decimals share one cap correctly. Arithmetic is `checked_*` and fails
+//! closed on overflow.
 //!
 //! # Oracle interface
 //!
@@ -77,7 +91,8 @@ use oracle::{fetch_price, fetch_token_divisor, fetch_usd_divisor};
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum Error {
-    /// Only the `CallContract` context rule type is allowed.
+    /// Only a `Default` context rule is allowed. A `CallContract` rule
+    /// binds the policy to one token and cannot share a cap across tokens.
     InvalidContextRule = 1,
     /// `spending_limit_usd` was not positive, `period_ledgers` was zero, or
     /// `allowed_tokens` was empty.
@@ -107,23 +122,38 @@ pub enum Error {
     /// SEP-41 token, or it reported a `decimals` value too large to build a
     /// base-10 divisor from.
     InvalidTokenResponse = 11,
-    /// Converting a raw transfer amount to USD overflowed `i128`
-    /// (`amount * price` before scaling down). Fails closed rather than
-    /// wrapping or saturating to a value that could misstate the spend.
+    /// Converting a raw transfer amount to micro-dollars overflowed `i128`
+    /// (`amount * price * USD_SCALE` before scaling down). Fails closed
+    /// rather than wrapping or saturating to a value that could misstate
+    /// the spend.
     AmountConversionOverflow = 12,
     /// `enforce` was called with no authenticated signers. Every spend must be
     /// signed by at least one of the rule's signers; without this check a rule
     /// whose only policy is this one would authorize spends with no signature.
     NoAuthenticatedSigners = 13,
+    /// Installing on admin rule ID `0` is refused. That rule is the account's
+    /// `Default` admin lane; attaching this transfer-only policy to it would
+    /// brick `add_signer`, `upgrade`, and every other self-management call.
+    AdminContextRule = 14,
 }
+
+/// Id of the Latch smart account admin rule: the constructor's `Default`
+/// rule. This policy must never be installed on it.
+const ADMIN_CONTEXT_RULE_ID: u32 = 0;
+
+/// Micro-dollars per US dollar. `$1.00` is `1_000_000` accounting units.
+/// Six decimal places keep dust below `$0.000001` and fit cleanly in
+/// `i128` after multiplying a transfer amount by an oracle price.
+pub const USD_SCALE: i128 = 1_000_000;
 
 /// Installation parameters for the multi-token spending limit policy.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MultiTokenSpendingLimitAccountParams {
     /// The maximum amount that can be spent across `allowed_tokens` within
-    /// `period_ledgers`, in **whole US dollars** (integer). Transfers worth
-    /// less than $1 truncate toward zero for accounting purposes.
+    /// `period_ledgers`, in **micro-dollars** ([`USD_SCALE`] units per US
+    /// dollar). `$100` is `100_000_000`. Amounts smaller than `$0.000001`
+    /// truncate toward zero for accounting purposes.
     pub spending_limit_usd: i128,
     /// The rolling window size, in ledgers, over which the limit applies.
     pub period_ledgers: u32,
@@ -138,6 +168,7 @@ pub struct MultiTokenSpendingLimitAccountParams {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpendingEntry {
+    /// Transfer value in micro-dollars ([`USD_SCALE`] units per US dollar).
     pub amount_usd: i128,
     pub ledger: u32,
 }
@@ -147,7 +178,8 @@ pub struct SpendingEntry {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PolicyData {
-    /// The rolling-window cap, in whole US dollars.
+    /// The rolling-window cap, in micro-dollars ([`USD_SCALE`] units per
+    /// US dollar).
     pub spending_limit_usd: i128,
     pub period_ledgers: u32,
     pub oracle_address: Address,
@@ -162,6 +194,7 @@ pub struct PolicyData {
     /// before pricing.
     pub token_divisors: Vec<i128>,
     pub spending_history: Vec<SpendingEntry>,
+    /// Sum of live `spending_history` entries, in micro-dollars.
     pub cached_total_spent_usd: i128,
 }
 
@@ -246,8 +279,10 @@ pub struct MultiTokenSpendingLimitPolicy;
 impl Policy for MultiTokenSpendingLimitPolicy {
     type AccountParams = MultiTokenSpendingLimitAccountParams;
 
-    /// Installs the policy on a smart account. Only `CallContract` context
-    /// rules are allowed. Requires authorization from the smart account.
+    /// Installs the policy on a smart account. Only a dedicated `Default`
+    /// context rule (`id > 0`) is allowed, so one installation can cap
+    /// transfers of every token in `allowed_tokens`. Requires authorization
+    /// from the smart account.
     ///
     /// Queries the oracle's `decimals()` and every allowed token's
     /// `decimals()` once, so a misconfigured oracle or a non-token address in
@@ -257,7 +292,9 @@ impl Policy for MultiTokenSpendingLimitPolicy {
     /// # Errors
     ///
     /// * [`Error::InvalidContextRule`] - When the context rule type is not
-    ///   `CallContract`.
+    ///   `Default`.
+    /// * [`Error::AdminContextRule`] - When `context_rule.id` is `0`, the
+    ///   account's admin `Default` rule.
     /// * [`Error::InvalidInstallParams`] - When `spending_limit_usd` is not
     ///   positive, `period_ledgers` is zero, or `allowed_tokens` is empty.
     /// * [`Error::AlreadyInstalled`] - When the policy was already installed
@@ -274,8 +311,11 @@ impl Policy for MultiTokenSpendingLimitPolicy {
     ) {
         smart_account.require_auth();
 
-        if !matches!(context_rule.context_type, ContextRuleType::CallContract(_)) {
+        if !matches!(context_rule.context_type, ContextRuleType::Default) {
             panic_with_error!(e, Error::InvalidContextRule)
+        }
+        if context_rule.id == ADMIN_CONTEXT_RULE_ID {
+            panic_with_error!(e, Error::AdminContextRule)
         }
 
         if install_params.spending_limit_usd <= 0
@@ -347,8 +387,8 @@ impl Policy for MultiTokenSpendingLimitPolicy {
     ///   the target token.
     /// * [`Error::StaleOraclePrice`] - When the oracle's price is older than
     ///   `MAX_STALENESS_LEDGERS`.
-    /// * [`Error::AmountConversionOverflow`] - When `amount * price` overflows
-    ///   `i128` during USD conversion.
+    /// * [`Error::AmountConversionOverflow`] - When `amount * price *
+    ///   USD_SCALE` overflows `i128` during micro-dollar conversion.
     /// * [`Error::SpendingLimitExceeded`] - When adding this transfer would
     ///   exceed the rolling spending limit.
     /// * [`Error::HistoryCapacityExceeded`] - When the spending history has
@@ -413,13 +453,16 @@ impl Policy for MultiTokenSpendingLimitPolicy {
             panic_with_error!(e, Error::StaleOraclePrice)
         }
 
-        // `amount` is in the token's smallest unit. Normalize to a whole-token
-        // count (`/ token_divisor`) and drop the oracle's price precision
-        // (`/ usd_divisor`) to land in whole USD. `checked_*` so a huge
-        // `amount * price` fails closed instead of saturating to a valuation
-        // that no longer reflects the transfer.
+        // `amount` is in the token's smallest unit. Price it in micro-dollars:
+        // `amount * price * USD_SCALE / usd_divisor / token_divisor`.
+        // Sequential `checked_div` matches one division by the product for
+        // non-negative integers, and avoids overflowing
+        // `usd_divisor * token_divisor` when both have many decimals.
+        // `checked_*` so a huge product fails closed instead of saturating
+        // to a valuation that no longer reflects the transfer.
         let amount_usd = amount
             .checked_mul(price_data.price)
+            .and_then(|v| v.checked_mul(USD_SCALE))
             .and_then(|v| v.checked_div(data.usd_divisor))
             .and_then(|v| v.checked_div(token_divisor))
             .unwrap_or_else(|| panic_with_error!(e, Error::AmountConversionOverflow));

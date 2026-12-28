@@ -102,21 +102,15 @@ impl LatchSmartAccount {
     /// `factory-contract` uses to deploy accounts, just invoked from within
     /// an account instead of the factory.
     ///
-    /// Unlike `batch_add_signer`/`upgrade`, this method does **not** call
-    /// `e.current_contract_address().require_auth()` itself. `deploy_v2`'s
-    /// underlying `create_contract_with_constructor` host function already
-    /// requires authorization from the deployer address — since
-    /// `with_current_contract` makes that deployer this account itself, the
-    /// host produces a real
-    /// `CreateContractHostFn`/`CreateContractWithCtorHostFn` auth context
-    /// for `__check_auth` to validate against a stored
-    /// `CreateContract(wasm_hash)` context rule. Adding an explicit
-    /// self-`require_auth()` here as well would just demand a second,
-    /// unrelated authorization (matched as a generic `Context::Contract`
-    /// call to this function, gated by a `Default`/`CallContract(self)`
-    /// rule instead) — that's what the other methods need, since none of
-    /// their underlying primitives produce their own distinguishable auth
-    /// context.
+    /// Requires this account's own authorization: the first line calls
+    /// `e.current_contract_address().require_auth()`. `__check_auth` sees
+    /// that as a `Context::Contract` invocation of this function on this
+    /// account, which a `Default` or `CallContract(self)` context rule can
+    /// authorize. `deploy_v2` does **not** invoke `__check_auth` on its own
+    /// here: the current contract is the immediate caller of the host
+    /// create, and Soroban auto-approves a contract's own authorization, so
+    /// without the explicit `require_auth` any caller could deploy through
+    /// this account.
     ///
     /// The deployed contract's address is deterministic: the same
     /// `(wasm_hash, salt)` pair from this account always derives the same
@@ -126,6 +120,8 @@ impl LatchSmartAccount {
     ///
     /// # Errors
     ///
+    /// * Authorization failure - If this account's `require_auth` is not
+    ///   satisfied.
     /// * [`LatchSmartAccountError::MathOverflow`] - If the deployed-contract
     ///   counter has reached `u32::MAX`.
     ///
@@ -139,6 +135,8 @@ impl LatchSmartAccount {
         salt: BytesN<32>,
         constructor_args: Vec<Val>,
     ) -> Address {
+        e.current_contract_address().require_auth();
+
         let address =
             e.deployer().with_current_contract(salt).deploy_v2(wasm_hash.clone(), constructor_args);
 

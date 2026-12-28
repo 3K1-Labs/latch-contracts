@@ -526,6 +526,25 @@ fn deployed_wasm_hash(env: &Env) -> BytesN<32> {
 }
 
 #[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn deploy_contract_requires_self_auth() {
+    let env = Env::default();
+
+    let signers = default_signers(&env);
+    let policies = Map::new(&env);
+    let (_account_id, client) = register_account(&env, &signers, &policies);
+
+    let wasm_hash = deployed_wasm_hash(&env);
+    let salt = BytesN::from_array(&env, &[7u8; 32]);
+
+    // No mocked auth: `deploy_contract` must demand this account's own
+    // `require_auth`. `deploy_v2` alone does not invoke `__check_auth`,
+    // because the current contract is the immediate caller and Soroban
+    // auto-approves that.
+    client.deploy_contract(&wasm_hash, &salt, &vec![&env]);
+}
+
+#[test]
 fn deploy_contract_deploys_real_wasm_and_derives_deterministic_address() {
     let env = Env::default();
     env.mock_all_auths();
@@ -609,13 +628,14 @@ fn get_deployed_contract_rejects_out_of_range_index() {
 
 // ################## DEPLOY_CONTRACT: CREATE_CONTRACT AUTHORIZATION #########
 //
-// Same technique as the session-key tests above: `deploy_v2`'s resulting
+// Same technique as the session-key tests above: a
 // `CreateContractWithCtorHostFn` auth context can't be expressed through
 // `mock_auths`/`MockAuthInvoke` (which only models `ContractFn`-shaped
 // invocations), so these exercise `smart_account::do_check_auth` directly
-// against a hand-built `Context::CreateContractWithCtorHostFn` — the same
-// context `deploy_contract`'s real `deploy_v2` call produces internally, per
-// `get_validated_context_by_id`'s own match arm for it.
+// against a hand-built `Context::CreateContractWithCtorHostFn`. Live
+// `deploy_contract` calls also produce a `Context::Contract` self-call from
+// the explicit `require_auth`; these tests isolate the CreateContract rule
+// matching that OZ still applies if that host context is present.
 
 fn get_create_context(
     wasm_hash: BytesN<32>,
@@ -871,8 +891,9 @@ fn update_context_rule_valid_until_still_requires_self_auth() {
 
 // ---------------------------------------------------------------------------
 // Multi-token spending-limit policy must require a signature. Regression for
-// the 2026-10-17 repro: a CallContract(token) rule whose only policy was the
-// multi-token policy authorized a transfer with an empty signer map.
+// the 2026-10-17 repro: a rule whose only policy was the multi-token policy
+// authorized a transfer with an empty signer map. The policy installs on a
+// dedicated Default rule (id > 0) so one cap can cover several tokens.
 // ---------------------------------------------------------------------------
 
 mod multi_token_mocks {
@@ -910,8 +931,9 @@ mod multi_token_mocks {
     }
 }
 
-/// Account with a `CallContract(token)` rule bound to one session signer whose
-/// only policy is the multi-token spending-limit policy ($1,000 cap).
+/// Account with a dedicated `Default` rule (id > 0) bound to one session
+/// signer whose only policy is the multi-token spending-limit policy
+/// ($1,000 cap).
 fn setup_multi_token_rule(env: &Env) -> (Address, Address, u32, Vec<Signer>) {
     use multi_token_spending_limit_policy::{
         MultiTokenSpendingLimitAccountParams, MultiTokenSpendingLimitPolicy,
@@ -927,7 +949,7 @@ fn setup_multi_token_rule(env: &Env) -> (Address, Address, u32, Vec<Signer>) {
     let session_signers = vec![env, Signer::Delegated(Address::generate(env))];
 
     let rule = client.add_context_rule(
-        &ContextRuleType::CallContract(token.clone()),
+        &ContextRuleType::Default,
         &String::from_str(env, "spend"),
         &None,
         &session_signers,
@@ -935,7 +957,7 @@ fn setup_multi_token_rule(env: &Env) -> (Address, Address, u32, Vec<Signer>) {
     );
     let policy = env.register(MultiTokenSpendingLimitPolicy, ());
     let params: Val = MultiTokenSpendingLimitAccountParams {
-        spending_limit_usd: 1_000,
+        spending_limit_usd: 1_000 * 1_000_000,
         period_ledgers: 100,
         oracle_address: oracle,
         allowed_tokens: vec![env, token.clone()],
